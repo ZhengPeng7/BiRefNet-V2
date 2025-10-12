@@ -10,7 +10,8 @@ from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
 from models.modules.lateral_blocks import BasicLatBlk
-from models.modules.aspp import ASPP, ASPPDeformable
+from models.modules.aspp import ASPP
+from models.modules.utils import build_norm_layer, build_act_layer
 
 
 def image2patches(image, grid_h=2, grid_w=2, patch_ref=None, transformation='b c (hg h) (wg w) -> (b hg wg) c h w'):
@@ -156,16 +157,16 @@ class Decoder(nn.Module):
         if self.config.dec_ipt:
             dec_blk_in_channels = [bb_neck_out_channels[i] + ipt_blk_out_channels[max(0, i - 1)] for i in range(len(bb_neck_out_channels))]
 
-        self.decoder_block4 = DecoderBlock(dec_blk_in_channels[0], dec_blk_out_channels[0])
+        self.decoder_block4 = DecoderBlock(dec_blk_in_channels[0], dec_blk_out_channels[0])     # + neck_x3
         self.decoder_block3 = DecoderBlock(dec_blk_in_channels[1], dec_blk_out_channels[1])
         self.decoder_block2 = DecoderBlock(dec_blk_in_channels[2], dec_blk_out_channels[2])
         self.decoder_block1 = DecoderBlock(dec_blk_in_channels[3], dec_blk_out_channels[3])
         self.conv_out1 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[3] + (ipt_blk_out_channels[3] if self.config.dec_ipt else 0), 1, 1, 1, 0))
 
-        # Backbone+PyramidNeck --> lateral block --> DecoderBlock
-        self.lateral_block4 = LateralBlock(bb_neck_out_channels[1], dec_blk_out_channels[0])
-        self.lateral_block3 = LateralBlock(bb_neck_out_channels[2], dec_blk_out_channels[1])
-        self.lateral_block2 = LateralBlock(bb_neck_out_channels[3], dec_blk_out_channels[2])
+        # # Backbone+PyramidNeck --> lateral block --> DecoderBlock
+        # self.lateral_block4 = LateralBlock(bb_neck_out_channels[1], dec_blk_out_channels[0])
+        # self.lateral_block3 = LateralBlock(bb_neck_out_channels[2], dec_blk_out_channels[1])
+        # self.lateral_block2 = LateralBlock(bb_neck_out_channels[3], dec_blk_out_channels[2])
 
         if self.config.ms_supervision:
             self.conv_ms_spvn_4 = nn.Conv2d(dec_blk_out_channels[0], 1, 1, 1, 0)
@@ -174,9 +175,9 @@ class Decoder(nn.Module):
 
             if self.config.out_ref:
                 _N = 16
-                self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1), nn.BatchNorm2d(_N) if self.config.batch_size > 1 else nn.Identity(), nn.ReLU(inplace=True))
-                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1), nn.BatchNorm2d(_N) if self.config.batch_size > 1 else nn.Identity(), nn.ReLU(inplace=True))
-                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1), nn.BatchNorm2d(_N) if self.config.batch_size > 1 else nn.Identity(), nn.ReLU(inplace=True))
+                self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
 
                 self.gdt_convs_pred_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
@@ -227,7 +228,7 @@ class Decoder(nn.Module):
             # >> Finally:
             p4 = p4 * gdt_attn_4
         _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
-        _p3 = _p4 + self.lateral_block4(x3)
+        _p3 = _p4 + x3
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p3, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
@@ -244,7 +245,7 @@ class Decoder(nn.Module):
                 gdt_label_main_3 = gdt_gt * F.interpolate(m3_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_3)
                 # >> Pred:
-                # p3 --conv--BN--> F_3^G, where F_3^G predicts the \hat{G_3} with xx
+                # p3 --conv--norm--> F_3^G, where F_3^G predicts the \hat{G_3} with xx
                 # F_3^G --sigmoid--> A_3^G
                 gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt)
                 outs_gdt_pred.append(gdt_pred_3)
@@ -253,7 +254,7 @@ class Decoder(nn.Module):
             # p3 = p3 * A_3^G
             p3 = p3 * gdt_attn_3
         _p3 = F.interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
-        _p2 = _p3 + self.lateral_block3(x2)
+        _p2 = _p3 + x2
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p2, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
@@ -274,7 +275,7 @@ class Decoder(nn.Module):
             # >> Finally:
             p2 = p2 * gdt_attn_2
         _p2 = F.interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
-        _p1 = _p2 + self.lateral_block2(x1)
+        _p1 = _p2 + x1
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p1, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x

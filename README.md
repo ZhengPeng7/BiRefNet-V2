@@ -1,6 +1,13 @@
 # <p align=center>`BiRefNetv2`</p>
 
 
+## Upgrades
+1. bb: DINOv3 with right lateral connections as the neck layers.
+2. norm: LN.
+3. act: GELU.
+4. layer: remove deform convs.
+5. TODO: inward reference: add positional encodings for patches.
+
 
 ## Installation
 

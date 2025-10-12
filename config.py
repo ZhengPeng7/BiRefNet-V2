@@ -6,15 +6,15 @@ class Config():
     def __init__(self) -> None:
         # Main active settings
         self.batch_size = 8                                     # Multi-GPU+BF16 training for 76GB / 62GB, without/with compile, on each A100.
-        self.compile = True                                     # 1. PyTorch<=2.0.1 has an inherent CPU memory leak problem; 2.0.1<PyTorch<2.5.0 cannot successfully compile.
+        self.compile = False                                     # 1. PyTorch<=2.0.1 has an inherent CPU memory leak problem; 2.0.1<PyTorch<2.5.0 cannot successfully compile.
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2] # 2. FP8 doesn't show acceleration in the torch.compile mode.
         self.SDPA_enabled = True                                # H200x1 + compile==True.  None: 43GB + 14s, math: 43GB + 15s, mem_eff: 35GB + 15s.
                                                                 # H200x1 + compile==False. None: 54GB + 25s, math: 51GB + 26s, mem_eff: 40GB + 25s.
 
         # PATH settings
         # Make up your file system as: SYS_HOME_DIR/codes/dis/BiRefNet, SYS_HOME_DIR/datasets/dis/xx, SYS_HOME_DIR/weights/xx
-        self.sys_home_dir = [os.path.expanduser('~'), '/workspace'][1]   # Default, custom
-        self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/dis')
+        self.sys_home_dir = [os.path.expanduser('~'), '/mnt/shared-storage-user/ma4agi-gpu/zhengpeng'][1]   # Default, custom
+        self.data_root_dir = os.path.join(self.sys_home_dir, 'mounts/single-cell/zhengpeng/datasets/dis')
 
         # TASK settings
         self.task = ['DIS5K', 'COD', 'HRSOD', 'General', 'General-2K', 'Matting'][0]
@@ -57,15 +57,17 @@ class Config():
         self.dec_ipt_split = True
         self.cxt_num = [0, 3][1]    # multi-scale skip connections from encoder
         self.mul_scl_ipt = ['', 'add', 'cat'][2]
-        self.dec_att = ['', 'ASPP', 'ASPPDeformable'][2]
-        self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3', 'ASPPDeformable_x3'][1]
+        self.dec_att = ['', 'ASPP'][1]
+        self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
         self.dec_blk = ['BasicDecBlk', 'ResBlk'][0]
+        self.norm = ['LN', 'BN', 'GN'][0]   # LN for ViT, BN for CNN, GN for Transformer (Swin, PVT)
+        self.act = ['GELU', 'ReLU', 'SiLU'][0]
 
         # TRAINING settings
         self.finetune_last_epochs = [
             0,
             {
-                'DIS5K': -40,
+                'DIS5K': -20,
                 'COD': -20,
                 'HRSOD': -20,
                 'General': -20,
@@ -88,7 +90,7 @@ class Config():
 
             'dino_v3_7b', 'dino_v3_h_plus', 'dino_v3_l',
             'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',
-        ][3]
+        ][14]
         self.freeze_bb = 'dino_v3' in self.bb
         self.lateral_channels_in_collection = {
             'vgg16': [512, 512, 256, 128], 'vgg16bn': [512, 512, 256, 128], 'resnet50': [2048, 1024, 512, 256],
