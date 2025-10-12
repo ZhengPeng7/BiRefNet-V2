@@ -1,3 +1,26 @@
+# Custom
+=10.1
+comparisons/
+preds-*/
+*.onnx
+deform_conv2d_onnx_exporter*
+frames-video_*/
+images_todo/
+predictions/
+*.mp4
+*.avi
+e_*
+.vscode
+ckpts/
+preds/
+evaluation/eval-*
+nohup.*
+tmp*
+*.pth
+core-*-python-*
+.DS_Store
+__MACOSX/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
