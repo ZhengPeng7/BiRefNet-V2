@@ -11,7 +11,7 @@ if tuple(map(int, torch.__version__.split('+')[0].split(".")[:3])) >= (2, 5, 0):
 from config import Config
 from loss import PixLoss, ClsLoss
 from dataset import MyData
-from models.birefnet import BiRefNet
+from models.birefnetv2 import BiRefNetv2
 from utils import Logger, AverageMeter, set_seed, check_state_dict
 
 from torch.utils.data.distributed import DistributedSampler
@@ -106,8 +106,8 @@ def init_data_loaders(to_be_distributed):
 
 def init_models_optimizers(epochs, to_be_distributed):
     # Init models
-    if config.model == 'BiRefNet':
-        model = BiRefNet(bb_pretrained=True and not os.path.isfile(str(args.resume)))
+    if config.model == 'BiRefNetv2':
+        model = BiRefNetv2(bb_pretrained=True and not os.path.isfile(str(args.resume)))
     else:
         print('Undefined model: {}.'.format(config.model))
         return None

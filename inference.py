@@ -7,7 +7,7 @@ import torch
 from contextlib import nullcontext
 
 from dataset import MyData
-from models.birefnet import BiRefNet
+from models.birefnetv2 import BiRefNetv2
 from utils import save_tensor_img, check_state_dict
 from config import Config
 
@@ -57,8 +57,8 @@ def main(args):
     else:
         print('Testing with model {}'.format(args.ckpt))
 
-    if config.model == 'BiRefNet':
-        model = BiRefNet(bb_pretrained=False)
+    if config.model == 'BiRefNetv2':
+        model = BiRefNetv2(bb_pretrained=False)
     else:
         print('Undefined model: {}.'.format(config.model))
         return None

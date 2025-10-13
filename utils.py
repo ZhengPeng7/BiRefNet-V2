@@ -44,7 +44,7 @@ def generate_smoothed_gt(gts):
 
 class Logger():
     def __init__(self, path="log.txt"):
-        self.logger = logging.getLogger('BiRefNet')
+        self.logger = logging.getLogger('BiRefNetv2')
         self.file_handler = logging.FileHandler(path, "w")
         self.stdout_handler = logging.StreamHandler()
         self.stdout_handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))

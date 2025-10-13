@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from einops import rearrange
 from kornia.filters import laplacian
 from huggingface_hub import PyTorchModelHubMixin
 
@@ -11,30 +10,18 @@ from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
 from models.modules.lateral_blocks import BasicLatBlk
 from models.modules.aspp import ASPP
-from models.modules.utils import build_norm_layer, build_act_layer
+from models.modules.utils import image2patches, build_norm_layer, build_act_layer
 
 
-def image2patches(image, grid_h=2, grid_w=2, patch_ref=None, transformation='b c (hg h) (wg w) -> (b hg wg) c h w'):
-    if patch_ref is not None:
-        grid_h, grid_w = image.shape[-2] // patch_ref.shape[-2], image.shape[-1] // patch_ref.shape[-1]
-    patches = rearrange(image, transformation, hg=grid_h, wg=grid_w)
-    return patches
-
-def patches2image(patches, grid_h=2, grid_w=2, patch_ref=None, transformation='(b hg wg) c h w -> b c (hg h) (wg w)'):
-    if patch_ref is not None:
-        grid_h, grid_w = patch_ref.shape[-2] // patches[0].shape[-2], patch_ref.shape[-1] // patches[0].shape[-1]
-    image = rearrange(patches, transformation, hg=grid_h, wg=grid_w)
-    return image
-
-class BiRefNet(
+class BiRefNetv2(
     nn.Module,
     PyTorchModelHubMixin,
-    library_name="birefnet",
-    repo_url="https://github.com/ZhengPeng7/BiRefNet",
+    library_name="birefnetv2",
+    repo_url="https://github.com/ZhengPeng7/BiRefNetv2",
     tags=['Image Segmentation', 'Background Removal', 'Mask Generation', 'Dichotomous Image Segmentation', 'Camouflaged Object Detection', 'Salient Object Detection']
 ):
     def __init__(self, bb_pretrained=True):
-        super(BiRefNet, self).__init__()
+        super(BiRefNetv2, self).__init__()
         self.config = Config()
         self.epoch = 1
         self.bb = build_backbone(self.config.bb, pretrained=bb_pretrained)

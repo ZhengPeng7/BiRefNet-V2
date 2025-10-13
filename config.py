@@ -12,7 +12,7 @@ class Config():
                                                                 # H200x1 + compile==False. None: 54GB + 25s, math: 51GB + 26s, mem_eff: 40GB + 25s.
 
         # PATH settings
-        # Make up your file system as: SYS_HOME_DIR/codes/dis/BiRefNet, SYS_HOME_DIR/datasets/dis/xx, SYS_HOME_DIR/weights/xx
+        # Make up your file system as: SYS_HOME_DIR/codes/dis/BiRefNetv2, SYS_HOME_DIR/datasets/dis/xx, SYS_HOME_DIR/weights/xx
         self.sys_home_dir = [os.path.expanduser('~'), '/mnt/shared-storage-user/ma4agi-gpu/zhengpeng'][1]   # Default, custom
         self.data_root_dir = os.path.join(self.sys_home_dir, 'mounts/single-cell/zhengpeng/datasets/dis')
 
@@ -113,7 +113,7 @@ class Config():
         self.dec_channels_inter = ['fixed', 'adap'][0]
         self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
         self.model = [
-            'BiRefNet',
+            'BiRefNetv2',
         ][0]
 
         # TRAINING settings - inactive
