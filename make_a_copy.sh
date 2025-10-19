@@ -3,6 +3,7 @@
 repo=$1
 mkdir ../${repo}
 mkdir ../${repo}/evaluation
+mkdir ../${repo}/losses
 mkdir ../${repo}/models
 mkdir ../${repo}/models/backbones
 mkdir ../${repo}/models/modules
@@ -10,6 +11,7 @@ mkdir ../${repo}/models/modules
 cp ./*.sh ../${repo}
 cp ./*.py ../${repo}
 cp ./evaluation/*.py ../${repo}/evaluation
+cp ./losses/*.py ../${repo}/losses
 cp ./models/*.py ../${repo}/models
 cp ./models/backbones/*.py ../${repo}/models/backbones
 cp ./models/modules/*.py ../${repo}/models/modules

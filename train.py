@@ -10,7 +10,8 @@ if tuple(map(int, torch.__version__.split('+')[0].split(".")[:3])) >= (2, 5, 0):
     os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
 
 from config import Config
-from losses.loss import PixLoss, ClsLoss
+from losses.loss import PixLoss
+from losses.cls import ClsLoss
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2
 from utils import Logger, AverageMeter, set_seed, check_state_dict
