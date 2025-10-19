@@ -39,7 +39,7 @@ def load_weights(model, model_name):
             print('Weights are not successfully loaded. Check the state dict of weights file.')
             return None
         else:
-            print('Found correct weights in the "{}" item of loaded state_dict.'.format(sub_item))
+            print('Found correct weights of {} in the "{}" item of loaded state_dict.'.format(model_name, sub_item))
     model_dict.update(state_dict)
     model.load_state_dict(model_dict)
     return model

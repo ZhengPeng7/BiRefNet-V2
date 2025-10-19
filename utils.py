@@ -43,7 +43,7 @@ def generate_smoothed_gt(gts):
 
 
 class Logger():
-    def __init__(self, path="log.txt"):
+    def __init__(self, path="log.txt", accelerator=None):
         self.logger = logging.getLogger('BiRefNetv2')
         self.file_handler = logging.FileHandler(path, "w")
         self.stdout_handler = logging.StreamHandler()
@@ -53,10 +53,15 @@ class Logger():
         self.logger.addHandler(self.stdout_handler)
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False
-    
-    def info(self, txt):
-        self.logger.info(txt)
-    
+        self.accelerator = accelerator if accelerator is not None else None
+
+    def info(self, txt, only_main=True):
+        if only_main:
+            if self.accelerator is None or self.accelerator.is_main_process:
+                self.logger.info(txt)
+        else:
+            self.logger.info(txt)
+
     def close(self):
         self.file_handler.close()
         self.stdout_handler.close()

@@ -5,7 +5,7 @@ import math
 class Config():
     def __init__(self) -> None:
         # Main active settings
-        self.batch_size = 8                                     # Multi-GPU+BF16 training for 76GB / 62GB, without/with compile, on each A100.
+        self.batch_size = 4                                     # Multi-GPU+BF16 training for 76GB / 62GB, without/with compile, on each A100.
         self.compile = True                                     # 1. PyTorch<=2.0.1 has an inherent CPU memory leak problem; 2.0.1<PyTorch<2.5.0 cannot successfully compile.
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2] # 2. FP8 doesn't show acceleration in the torch.compile mode.
         self.SDPA_enabled = True                                # H200x1 + compile==True.  None: 43GB + 14s, math: 43GB + 15s, mem_eff: 35GB + 15s.
@@ -60,14 +60,14 @@ class Config():
         self.dec_att = ['', 'ASPP'][1]
         self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
         self.dec_blk = ['BasicDecBlk', 'ResBlk'][0]
-        self.norm = ['LN', 'BN', 'GN'][0]   # LN for ViT, BN for CNN, GN for Transformer (Swin, PVT)
+        self.norm = ['LN', 'BN', 'GN'][0]
         self.act = ['GELU', 'ReLU', 'SiLU'][0]
 
         # TRAINING settings
         self.finetune_last_epochs = [
             0,
             {
-                'DIS5K': -20,
+                'DIS5K': -00,
                 'COD': -20,
                 'HRSOD': -20,
                 'General': -20,
@@ -76,7 +76,7 @@ class Config():
             }[self.task]
         ][1]    # choose 0 to skip
         self.lr = (1e-4 if 'DIS5K' in self.task else 1e-5) * math.sqrt(self.batch_size / 4)     # DIS needs high lr to converge faster. Adapt the lr linearly
-        self.num_workers = max(4, self.batch_size)          # will be decreased to min(it, batch_size) at the initialization of the data_loader
+        self.num_workers = min(self.batch_size, 8)
 
         # Backbone settings
         self.bb = [
@@ -117,8 +117,8 @@ class Config():
         ][0]
 
         # TRAINING settings - inactive
-        self.preproc_methods = ['flip', 'enhance', 'rotate', 'pepper', 'crop'][:4 if not self.background_color_synthesis else 1]
-        self.optimizer = ['Adam', 'AdamW'][1]
+        self.preproc_methods = ['flip', 'enhance', 'rotate', 'pepper', 'crop'][:0 if not self.background_color_synthesis else 1]
+        self.optimizer = ['AdamW', 'Lion', 'Muon'][0]
         self.lr_decay_epochs = [1e5]    # Set to negative N to decay the lr in the last N-th epoch.
         self.lr_decay_rate = 0.5
         # Loss
@@ -129,7 +129,6 @@ class Config():
                 'iou_patch': 0.5 * 0,
                 'mae': 100 * 1,
                 'mse': 30 * 0,
-                'triplet': 3 * 0,
                 'reg': 100 * 0,
                 'ssim': 10 * 1,
                 'cnt': 5 * 0,
@@ -142,7 +141,6 @@ class Config():
                 'iou_patch': 0.5 * 0,
                 'mae': 100 * 1,
                 'mse': 30 * 0,
-                'triplet': 3 * 0,
                 'reg': 100 * 0,
                 'ssim': 10 * 1,
                 'cnt': 5 * 0,
@@ -157,11 +155,11 @@ class Config():
                 'iou_patch': 0.5 * 0,   # 0 / 255, win_size = (64, 64)
                 'mae': 30 * 0,
                 'mse': 30 * 0,         # can smooth the saliency map
-                'triplet': 3 * 0,
                 'reg': 100 * 0,
                 'ssim': 10 * 1,          # help contours,
                 'cnt': 5 * 0,          # help contours
                 'structure': 5 * 0,    # structure loss from codes of MVANet. A little improvement on DIS-TE[1,2,3], a bit more decrease on DIS-TE4.
+                'ot_boundary': 10 * 0,  # boundary loss with optimal transport.
             }
         self.lambdas_cls = {
             'ce': 5.0
