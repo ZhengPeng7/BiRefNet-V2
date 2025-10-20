@@ -1,4 +1,5 @@
 #!/bin/bash
+rm \=10.1
 rm -rf __pycache__ */__pycache__ */*/__pycache__
 
 # Val

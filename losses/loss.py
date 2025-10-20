@@ -52,12 +52,17 @@ class PixLoss(nn.Module):
         loss = 0.
         loss_dict = {}
         for idx_scaled_pred, pred_lvl in enumerate(scaled_preds):
+            if idx_scaled_pred == len(scaled_preds) - 1:
+                lambda_loss = 1.0
+            else:
+                # Given non-last supervision fewer weights.
+                lambda_loss = 1.0
             if pred_lvl.shape != gt.shape:
                 pred_lvl = nn.functional.interpolate(pred_lvl, size=gt.shape[2:], mode='bilinear', align_corners=True)
             for criterion_name, criterion in self.criterions_last.items():
                 if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds:
                     continue
-                _loss = criterion(pred_lvl.sigmoid(), gt) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
+                _loss = criterion(pred_lvl.sigmoid(), gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
                 loss += _loss
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
                 # print(criterion_name, _loss.item())

@@ -116,5 +116,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if config.precisionHigh:
-        torch.set_float32_matmul_precision('high')
+        pytorch_version_tuple = tuple(map(int, torch.__version__.split('+')[0].split(".")[:3]))
+        if pytorch_version_tuple < (2, 9, 0):
+            torch.set_float32_matmul_precision('high')
+        else:
+            torch.backends.cuda.matmul.fp32_precision = "tf32"
     main(args)

@@ -4,10 +4,14 @@ import argparse
 import torch
 import torch.nn as nn
 import torch.optim as optim
-if tuple(map(int, torch.__version__.split('+')[0].split(".")[:3])) >= (2, 5, 0):
+pytorch_version_tuple = tuple(map(int, torch.__version__.split('+')[0].split(".")[:3]))
+if pytorch_version_tuple >= (2, 5, 0):
     # w/o compile + BF16 + BS 4 + GPUx8 + bb dino_v3_b: 32.5GB -> 26.5GB
     # w/  compile + BF16 + BS 4 + GPUx8 + bb dino_v3_b: 17.8GB -> 17.5GB
-    os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
+    if pytorch_version_tuple < (2, 9, 0):
+        os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
+    else:
+        os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
 
 from config import Config
 from losses.loss import PixLoss
@@ -71,7 +75,8 @@ def prepare_dataloader(dataset: torch.utils.data.Dataset, batch_size: int, is_tr
     # Prepare dataloaders
     return torch.utils.data.DataLoader(
         dataset=dataset, batch_size=batch_size, num_workers=min(config.num_workers, batch_size), pin_memory=True,
-        shuffle=is_train, sampler=None, drop_last=True, collate_fn=custom_collate_fn if is_train and config.dynamic_size else None
+        shuffle=is_train, sampler=None, drop_last=True, collate_fn=custom_collate_fn if is_train and config.dynamic_size else None,
+        prefetch_factor=2, persistent_workers=False,
     )
 
 
@@ -107,7 +112,10 @@ def init_models_optimizers():
     if config.compile:
         model = torch.compile(model, mode=['default', 'reduce-overhead', 'max-autotune'][0])
     if config.precisionHigh:
-        torch.set_float32_matmul_precision('high')
+        if pytorch_version_tuple < (2, 9, 0):
+            torch.set_float32_matmul_precision('high')
+        else:
+            torch.backends.cuda.matmul.fp32_precision = "tf32"
 
     # Setting optimizer
     if config.optimizer == 'AdamW':
