@@ -58,8 +58,7 @@ def load_images_parallel(gt_paths, pred_paths, num_workers, verbose):
     
     with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
         if verbose:
-            results = list(tqdm(executor.map(load_single_image_pair, args_list), 
-                              total=len(args_list), desc="Loading images"))
+            results = list(tqdm(executor.map(load_single_image_pair, args_list), total=len(args_list), desc="Loading images", dynamic_ncols=True))
         else:
             results = list(executor.map(load_single_image_pair, args_list))
     
@@ -144,8 +143,7 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
             if verbose:
-                results = list(tqdm(executor.map(process_with_measures, args_list), 
-                                  total=len(args_list), desc="Computing metrics"))
+                results = list(tqdm(executor.map(process_with_measures, args_list), total=len(args_list), desc="Computing metrics", dynamic_ncols=True))
             else:
                 results = list(executor.map(process_with_measures, args_list))
         
@@ -183,7 +181,7 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
                             measures[metric_name].bious.extend(temp_measures[metric_name].bious)
     else:
         # 串行处理
-        iterator = tqdm(image_data, desc="Computing metrics") if verbose else image_data
+        iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
         
         for data in iterator:
             measures = process_metrics_single(data, measures, metrics)
@@ -246,7 +244,7 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
         measures = process_metrics_batch(image_data, measures, metrics, verbose, num_workers)
     else:
-        iterator = tqdm(range(len(gt_paths)), total=len(gt_paths), desc="Loading images and computing metrics") if verbose else range(len(gt_paths))
+        iterator = tqdm(range(len(gt_paths)), total=len(gt_paths), desc="Loading images and computing metrics", dynamic_ncols=True) if verbose else range(len(gt_paths))
 
         for idx_sample in iterator:
             gt = gt_paths[idx_sample]

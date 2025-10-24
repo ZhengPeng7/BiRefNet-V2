@@ -1,11 +1,11 @@
-import logging
 import os
-import torch
-from torchvision import transforms
-import numpy as np
 import random
+import logging
+import numpy as np
 import cv2
 from PIL import Image
+import torch
+from torchvision import transforms
 
 
 def path_to_image(path, size=(1024, 1024), color_type=['rgb', 'gray'][0]):

@@ -49,6 +49,7 @@ class Config():
                                                                 #   Machines with > 70GB CPU memory can run the whole training on DIS5K with default setting.
                                                                 # 2. Higher PyTorch version may fix it: https://github.com/pytorch/pytorch/issues/119607.
                                                                 # 3. But compile in 2.0.1 < Pytorch < 2.5.0 seems to bring no acceleration for training.
+        self.load_all_with_parallel = True and self.load_all    # Whether to use parallel loading when load_all is True. It requires `pip install joblib`.
 
         # MODEL settings
         self.ms_supervision = True

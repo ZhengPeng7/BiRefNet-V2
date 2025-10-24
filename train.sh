@@ -4,7 +4,7 @@
 method=$1
 task=$(python3 config.py --print_task)
 case "${task}" in
-    'DIS5K') epochs=50 && val_last=10 && step=10 ;;
+    'DIS5K') epochs=70 && val_last=10 && step=10 ;;
     'COD') epochs=150 && val_last=50 && step=5 ;;
     'HRSOD') epochs=150 && val_last=50 && step=5 ;;
     'General') epochs=200 && val_last=50 && step=5 ;;
@@ -13,7 +13,7 @@ case "${task}" in
 esac
 
 # Train
-devices=${2:-"0,1,2,3,4,5,6,7"} && devices=${devices%%,} && devices=${devices##,}
+devices=${2:-"0"} && devices=${devices%%,} && devices=${devices##,}
 nproc_per_node=$(echo ${devices} | grep -o "," | wc -l)
 use_multi_gpus=`echo ${nproc_per_node} | awk '{if($e > 0) print "True"; else print "False";}'`
 

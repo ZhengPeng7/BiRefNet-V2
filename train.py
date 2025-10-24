@@ -4,6 +4,7 @@ import argparse
 import torch
 import torch.nn as nn
 import torch.optim as optim
+from torch.utils.tensorboard import SummaryWriter
 pytorch_version_tuple = tuple(map(int, torch.__version__.split('+')[0].split(".")[:3]))
 if pytorch_version_tuple >= (2, 5, 0):
     # w/o compile + BF16 + BS 4 + GPUx8 + bb dino_v3_b: 32.5GB -> 26.5GB
@@ -16,7 +17,7 @@ if pytorch_version_tuple >= (2, 5, 0):
 from config import Config
 from losses.loss import PixLoss
 from losses.cls import ClsLoss
-from dataset import MyData
+from dataset import MyData, custom_collate_fn
 from models.birefnetv2 import BiRefNetv2
 from utils import Logger, AverageMeter, set_seed, check_state_dict
 
@@ -49,6 +50,9 @@ accelerator.print('backbone:', config.bb, ', freeze_bb:', config.freeze_bb)
 import warnings
 if not accelerator.is_main_process:
     warnings.filterwarnings("ignore", message="Grad strides do not match bucket view strides", category=UserWarning)
+    tb_writer = None
+else:
+    tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))
 
 device = accelerator.local_process_index
 
@@ -61,7 +65,6 @@ os.makedirs(args.ckpt_dir, exist_ok=True)
 
 # Init log file
 logger = Logger(os.path.join(args.ckpt_dir, "log.txt"), accelerator=accelerator)
-logger_loss_idx = 1
 
 if accelerator.is_main_process:
     # logger.info("Model details:"); logger.info(model)
@@ -69,7 +72,7 @@ if accelerator.is_main_process:
     logger.info("Other hyperparameters:"); logger.info(args)
     print('batch size:', config.batch_size)
 
-from dataset import custom_collate_fn
+warmup_epochs = max(5, int(args.epochs * 0.05))
 
 def prepare_dataloader(dataset: torch.utils.data.Dataset, batch_size: int, is_train=True):
     # Prepare dataloaders
@@ -91,7 +94,7 @@ def init_data_loaders():
     return train_loader
 
 
-def init_models_optimizers():
+def init_models_optimizers(train_loader):
     # Init models
     if config.model == 'BiRefNetv2':
         model = BiRefNetv2(bb_pretrained=True and not os.path.isfile(str(args.resume)))
@@ -125,36 +128,40 @@ def init_models_optimizers():
         optimizer = Lion(params=[p for p in model.parameters() if p.requires_grad], lr=config.lr, weight_decay=0.01, use_triton=True)
     elif config.optimizer == 'Muon':
         # Very bad now.
-        from muon import MuonWithAuxAdam
-        optimizer = MuonWithAuxAdam(param_groups=[
+        # Use torch>=2.9.0 to have Muon in optim or `pip install muon` for muon.MuonWithAuxAdam.
+        optimizer = optim.Muon(param_groups=[
             dict(params=[p for name, p in model.named_parameters() if p.ndim >= 2 and 'embed' not in name],
                  use_muon=True, lr=0.02, weight_decay=0.01),
             dict(params=[p for name, p in model.named_parameters() if p.ndim < 2 or 'embed' in name],
                  use_muon=False, lr=3e-4, betas=(0.9, 0.95), weight_decay=0.01),
         ])
-    warmup_epochs = max(3, int(args.epochs * 0.05))
-    if epoch_st > warmup_epochs:
-        # resume training.
-        lr_scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs - warmup_epochs, last_epoch=epoch_st - warmup_epochs - 1)
+    resume_steps = (epoch_st - 1) * len(train_loader)
+    total_training_steps = args.epochs * len(train_loader) - resume_steps
+    warmup_steps = warmup_epochs * len(train_loader)
+    if epoch_st > 1:
+        # resume training, skip the warmup steps.
+        lr_scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=total_training_steps, eta_min=1e-6)
     else:
         lr_scheduler = optim.lr_scheduler.SequentialLR(
             optimizer,
             schedulers=[
-                optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=warmup_epochs),
-                optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs - warmup_epochs)
+                optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=warmup_steps),
+                optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=total_training_steps - warmup_steps, eta_min=1e-6),
             ],
-            milestones=[warmup_epochs],
+            milestones=[warmup_steps],
+            last_epoch=-1,
         )
     return model, optimizer, lr_scheduler
 
 
 class Trainer:
     def __init__(
-        self, data_loaders, model_opt_lrsch,
+        self, data_loaders, model_opt_lrsch, tb_writer=None,
     ):
         self.model, self.optimizer, self.lr_scheduler = model_opt_lrsch
         self.train_loader = data_loaders
-        self.train_loader, self.model, self.optimizer = accelerator.prepare(self.train_loader, self.model, self.optimizer)
+        self.train_loader, self.model, self.optimizer, self.lr_scheduler = accelerator.prepare(self.train_loader, self.model, self.optimizer, self.lr_scheduler)
+        self.tb_writer = tb_writer
         if config.out_ref:
             self.criterion_gdt = nn.BCELoss()
 
@@ -199,7 +206,6 @@ class Trainer:
         self.optimizer.step()
 
     def train_epoch(self, epoch):
-        global logger_loss_idx
         self.model.train()
         self.loss_dict = {}
         if epoch > args.epochs + config.finetune_last_epochs:
@@ -215,25 +221,31 @@ class Trainer:
 
         for batch_idx, batch in enumerate(self.train_loader):
             self._train_batch(batch)
+            if accelerator.is_main_process and self.tb_writer:
+                self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], epoch * len(self.train_loader) + batch_idx)
+            # self.lr_scheduler.step()
             # Logger
             if (epoch < 2 and batch_idx < 100 and batch_idx % 20 == 0) or batch_idx % max(100, len(self.train_loader) / 100 // 100 * 100) == 0:
                 info_progress = f'Epoch[{epoch}/{args.epochs}] Iter[{batch_idx}/{len(self.train_loader)}].'
                 info_loss = 'Training Losses:'
                 for loss_name, loss_value in self.loss_dict.items():
                     info_loss += f' {loss_name}: {loss_value:.4g} |'
+                    if accelerator.is_main_process and self.tb_writer:
+                        tb_writer.add_scalar(f'Loss/{loss_name}', loss_value, epoch * len(self.train_loader) + batch_idx)
                 logger.info(' '.join((info_progress, info_loss)))
         info_loss = f'@==Final== Epoch[{epoch}/{args.epochs}]  Training Loss: {self.loss_log.avg:.5g}  '
         logger.info(info_loss)
-
-        self.lr_scheduler.step()
         return self.loss_log.avg
 
 
 def main():
 
+    train_loader = init_data_loaders()
+    model, optimizer, lr_scheduler = init_models_optimizers(train_loader)
     trainer = Trainer(
-        data_loaders=init_data_loaders(),
-        model_opt_lrsch=init_models_optimizers()
+        data_loaders=train_loader,
+        model_opt_lrsch=(model, optimizer, lr_scheduler),
+        tb_writer=tb_writer,
     )
 
     for epoch in range(epoch_st, args.epochs+1):
@@ -242,6 +254,9 @@ def main():
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
             state_dict = trainer.model.state_dict()
             torch.save(state_dict, os.path.join(args.ckpt_dir, 'epoch_{}.pth'.format(epoch)))
+
+    if accelerator.is_main_process and tb_writer:
+        tb_writer.close()
     accelerator.end_training()
 
 

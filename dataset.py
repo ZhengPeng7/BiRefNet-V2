@@ -38,8 +38,9 @@ class MyData(data.Dataset):
         # data_size is None when using dynamic_size or data_size is manually set to None (for inference in the original size).
         self.is_train = is_train
         self.data_size = data_size
-        self.load_all = config.load_all
         self.device = config.device
+        self.load_all = config.load_all
+        self.load_all_with_parallel = config.load_all_with_parallel
         valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
 
         if self.is_train and config.auxiliary_classification:
@@ -77,17 +78,31 @@ class MyData(data.Dataset):
             raise ValueError(f"There are different numbers of images ({len(self.label_paths)}) and labels ({len(self.image_paths)})")
 
         if self.load_all:
+            def load_single(image_path, label_path):
+                _image = path_to_image(image_path, size=self.data_size, color_type='rgb')
+                _label = path_to_image(label_path, size=self.data_size, color_type='gray')
+                _cls = self.cls_name2id[label_path.split('/')[-1].split('#')[3]] if self.is_train and config.auxiliary_classification else -1
+                return _image, _label, _cls
             self.images_loaded, self.labels_loaded = [], []
             self.class_labels_loaded = []
             # for image_path, label_path in zip(self.image_paths, self.label_paths):
-            for image_path, label_path in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths)):
-                _image = path_to_image(image_path, size=self.data_size, color_type='rgb')
-                _label = path_to_image(label_path, size=self.data_size, color_type='gray')
-                self.images_loaded.append(_image)
-                self.labels_loaded.append(_label)
-                self.class_labels_loaded.append(
-                    self.cls_name2id[label_path.split('/')[-1].split('#')[3]] if self.is_train and config.auxiliary_classification else -1
-                )
+            if self.load_all_with_parallel:
+                if self.load_all_with_parallel:
+                    from joblib import Parallel, delayed
+                    results = Parallel(n_jobs=8, backend='threading')(
+                        delayed(load_single)(img_p, lbl_p)
+                        for img_p, lbl_p in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True)
+                    )
+                    for _image, _label, _cls in results:
+                        self.images_loaded.append(_image)
+                        self.labels_loaded.append(_label)
+                        self.class_labels_loaded.append(_cls)
+            else:
+                for image_path, label_path in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True):
+                    _image, _label, _cls = load_single(self, image_path, label_path)
+                    self.images_loaded.append(_image)
+                    self.labels_loaded.append(_label)
+                    self.class_labels_loaded.append(_cls)
 
     def __getitem__(self, index):
         if self.load_all:
