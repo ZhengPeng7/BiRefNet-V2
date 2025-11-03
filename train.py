@@ -223,7 +223,7 @@ class Trainer:
             self._train_batch(batch)
             if accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], epoch * len(self.train_loader) + batch_idx)
-            # self.lr_scheduler.step()
+            self.lr_scheduler.step()
             # Logger
             if (epoch < 2 and batch_idx < 100 and batch_idx % 20 == 0) or batch_idx % max(100, len(self.train_loader) / 100 // 100 * 100) == 0:
                 info_progress = f'Epoch[{epoch}/{args.epochs}] Iter[{batch_idx}/{len(self.train_loader)}].'
