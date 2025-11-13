@@ -12,6 +12,7 @@ geomloss
 tqdm
 prettytable
 tabulate
+joblib
 ipykernel
 tensorboard
 
