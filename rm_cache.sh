@@ -13,7 +13,6 @@ rm nohup.out*
 rm nohup.log*
 
 # Eval
-rm -r evaluation/eval-*
 rm -r tmp*
 rm -r e_logs/
 

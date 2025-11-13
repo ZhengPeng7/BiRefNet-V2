@@ -2,10 +2,7 @@ import torch
 import torch.nn as nn
 from models.modules.aspp import ASPP
 from models.modules.utils import build_norm_layer, build_act_layer
-from config import Config
-
-
-config = Config()
+from config import config
 
 
 class BasicDecBlk(nn.Module):

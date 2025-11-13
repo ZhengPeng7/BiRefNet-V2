@@ -7,13 +7,11 @@ from PIL import Image
 from torch.utils import data
 from torchvision import transforms
 
-from image_proc import preproc
-from config import Config
-from utils import path_to_image
+from config import config
+from utils import path_to_image, preproc
 
 
 Image.MAX_IMAGE_PIXELS = None       # remove DecompressionBombWarning
-config = Config()
 _class_labels_TR_sorted = (
     'Airplane, Ant, Antenna, Archery, Axe, BabyCarriage, Bag, BalanceBeam, Balcony, Balloon, Basket, BasketballHoop, Beatle, Bed, Bee, Bench, Bicycle, '
     'BicycleFrame, BicycleStand, Boat, Bonsai, BoomLift, Bridge, BunkBed, Butterfly, Button, Cable, CableLift, Cage, Camcorder, Cannon, Canoe, Car, '

@@ -9,10 +9,9 @@ from contextlib import nullcontext
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2
 from utils import save_tensor_img, check_state_dict
-from config import Config
+from config import config
 
 
-config = Config()
 
 mixed_precision = config.mixed_precision
 if mixed_precision == 'fp16':

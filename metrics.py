@@ -1,10 +1,10 @@
 import os
 import time
 import concurrent.futures
-from tqdm import tqdm
+import numpy as np
 import cv2
 from PIL import Image
-import numpy as np
+from tqdm import tqdm
 from scipy.ndimage import convolve, distance_transform_edt as bwdist
 from skimage.morphology import skeletonize
 from skimage.morphology import disk
@@ -325,7 +325,7 @@ def _get_adaptive_threshold(matrix: np.ndarray, max_value: float = 1) -> float:
     return min(2 * matrix.mean(), max_value)
 
 
-class FMeasure(object):
+class FMeasure:
     def __init__(self, beta: float = 0.3):
         self.beta = beta
         self.precisions = []
@@ -383,7 +383,7 @@ class FMeasure(object):
                     pr=dict(p=precision, r=recall))
 
 
-class MAEMeasure(object):
+class MAEMeasure:
     def __init__(self):
         self.maes = []
 
@@ -402,7 +402,7 @@ class MAEMeasure(object):
         return dict(mae=mae)
 
 
-class MSEMeasure(object):
+class MSEMeasure:
     def __init__(self):
         self.mses = []
 
@@ -421,7 +421,7 @@ class MSEMeasure(object):
         return dict(mse=mse)
 
 
-class SMeasure(object):
+class SMeasure:
     def __init__(self, alpha: float = 0.5):
         self.sms = []
         self.alpha = alpha
@@ -530,7 +530,7 @@ class SMeasure(object):
         return dict(sm=sm)
 
 
-class EMeasure(object):
+class EMeasure:
     def __init__(self):
         self.adaptive_ems = []
         self.changeable_ems = []
@@ -643,7 +643,7 @@ class EMeasure(object):
         return dict(em=dict(adp=adaptive_em, curve=changeable_em))
 
 
-class WeightedFMeasure(object):
+class WeightedFMeasure:
     def __init__(self, beta: float = 1):
         self.beta = beta
         self.weighted_fms = []
@@ -710,7 +710,7 @@ class WeightedFMeasure(object):
         return dict(wfm=weighted_fm)
 
 
-class HCEMeasure(object):
+class HCEMeasure:
     def __init__(self):
         self.hces = []
 
@@ -849,7 +849,7 @@ class HCEMeasure(object):
         return boundaries_, boundaries_len_, pixel_cnt_
 
 
-class MBAMeasure(object):
+class MBAMeasure:
     def __init__(self):
         self.bas = []
         self.all_h = 0
@@ -926,7 +926,7 @@ class MBAMeasure(object):
         return dict(mba=mba)
 
 
-class BIoUMeasure(object):
+class BIoUMeasure:
     def __init__(self, dilation_ratio=0.02):
         self.bious = []
         self.dilation_ratio = dilation_ratio

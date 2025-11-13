@@ -4,10 +4,8 @@ import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from config import Config
+from config import config
 
-
-config = Config()
 
 class Mlp(nn.Module):
     """ Multilayer perceptron."""

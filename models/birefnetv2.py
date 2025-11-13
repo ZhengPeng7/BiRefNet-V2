@@ -4,7 +4,7 @@ import torch.nn.functional as F
 from kornia.filters import laplacian
 from huggingface_hub import PyTorchModelHubMixin
 
-from config import Config
+from config import config
 from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
@@ -22,7 +22,7 @@ class BiRefNetv2(
 ):
     def __init__(self, bb_pretrained=True):
         super(BiRefNetv2, self).__init__()
-        self.config = Config()
+        self.config = config
         self.epoch = 1
         self.bb = build_backbone(self.config.bb, pretrained=bb_pretrained)
 
@@ -107,7 +107,7 @@ class BiRefNetv2(
 class Decoder(nn.Module):
     def __init__(self, channels):
         super(Decoder, self).__init__()
-        self.config = Config()
+        self.config = config
         DecoderBlock = eval(self.config.dec_blk)
         LateralBlock = eval(self.config.lat_blk)
 

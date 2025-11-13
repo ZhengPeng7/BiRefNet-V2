@@ -12,7 +12,6 @@ e_*
 .vscode
 ckpts/
 preds/
-evaluation/eval-*
 nohup.*
 tmp*
 *.pth

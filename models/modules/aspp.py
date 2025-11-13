@@ -1,11 +1,8 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from config import Config
+from config import config
 from models.modules.utils import build_norm_layer, build_act_layer
-
-
-config = Config()
 
 
 class _ASPPModule(nn.Module):

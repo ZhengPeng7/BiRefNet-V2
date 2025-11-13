@@ -8,7 +8,7 @@ from losses.cnt import ContourLoss
 from losses.reg import ThrReg_loss
 from losses.cls import ClsLoss
 
-from config import Config
+from config import config
 
 
 class PixLoss(nn.Module):
@@ -17,7 +17,7 @@ class PixLoss(nn.Module):
     """
     def __init__(self):
         super(PixLoss, self).__init__()
-        self.config = Config()
+        self.config = config
         self.lambdas_pix_last = self.config.lambdas_pix_last
         self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot_boundary'})
 

@@ -5,9 +5,7 @@ import torch.nn as nn
 
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from config import Config
-
-config = Config()
+from config import config
 
 
 class Mlp(nn.Module):
@@ -272,11 +270,6 @@ class PyramidVisionTransformerImpr(nn.Module):
             m.weight.data.normal_(0, math.sqrt(2.0 / fan_out))
             if m.bias is not None:
                 m.bias.data.zero_()
-
-    def init_weights(self, pretrained=None):
-        if isinstance(pretrained, str):
-            logger = 1
-            #load_checkpoint(self, pretrained, map_location='cpu', strict=False, logger=logger)
 
     def reset_drop_path(self, drop_path_rate):
         dpr = [x.item() for x in torch.linspace(0, drop_path_rate, sum(self.depths))]

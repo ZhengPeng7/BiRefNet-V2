@@ -1,9 +1,6 @@
 import torch.nn as nn
 
-from config import Config
-
-
-config = Config()
+from config import config
 
 
 class BasicLatBlk(nn.Module):

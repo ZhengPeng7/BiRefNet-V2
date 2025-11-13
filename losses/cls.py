@@ -1,5 +1,5 @@
 import torch.nn as nn
-from config import Config
+from config import config
 
 
 class ClsLoss(nn.Module):
@@ -8,7 +8,7 @@ class ClsLoss(nn.Module):
     """
     def __init__(self):
         super(ClsLoss, self).__init__()
-        self.config = Config()
+        self.config = config
         self.lambdas_cls = self.config.lambdas_cls
 
         self.criterions_last = {

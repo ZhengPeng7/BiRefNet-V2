@@ -2,7 +2,7 @@ import os
 import math
 
 
-class Config():
+class Config:
     def __init__(self) -> None:
         # Main active settings
         self.batch_size = 4                                     # Multi-GPU+BF16 training for 76GB / 62GB, without/with compile, on each A100.
@@ -118,6 +118,7 @@ class Config():
         ][0]
 
         # TRAINING settings - inactive
+        self.epoch_st = 1
         self.preproc_methods = ['flip', 'enhance', 'rotate', 'pepper', 'crop'][:0 if not self.background_color_synthesis else 1]
         self.optimizer = ['AdamW', 'Lion', 'Muon'][0]
         self.lr_decay_epochs = [1e5]    # Set to negative N to decay the lr in the last N-th epoch.
@@ -181,9 +182,9 @@ class Config():
             if 'dino_v3' in model_name:
                 model_name_dir = 'DINOv3-timm'
             elif 'swin_v1' in model_name:
-                model_name_dir = ''
+                model_name_dir = 'swin'
             elif 'pvt_v2' in model_name:
-                model_name_dir = ''
+                model_name_dir = 'pvt'
             else:
                 model_name_dir = ''
             self.weights[model_name] = os.path.join(self.weights_root_dir, model_name_dir, weights_file)
@@ -204,6 +205,9 @@ class Config():
                 lines = f.readlines()
                 self.save_last = int([l.strip() for l in lines if "'{}')".format(self.task) in l and 'val_last=' in l][0].split('val_last=')[-1].split()[0])
                 self.save_step = int([l.strip() for l in lines if "'{}')".format(self.task) in l and 'step=' in l][0].split('step=')[-1].split()[0])
+
+# Initialize the global config.
+config = Config()
 
 
 # Return task for choosing settings in shell scripts.
