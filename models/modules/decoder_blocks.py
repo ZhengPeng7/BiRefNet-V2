@@ -44,7 +44,7 @@ class ResBlk(nn.Module):
 
         self.conv_out = nn.Conv2d(inter_channels, out_channels, 3, 1, padding=1)
         self.norm_out = build_norm_layer(out_channels, config.norm)
-        
+
         self.conv_resi = nn.Conv2d(in_channels, out_channels, 1, 1, 0)
 
     def forward(self, x):

@@ -4,9 +4,9 @@
 method=${1:-"BiRefNetv2"}
 devices=${2:-"0"}
 
-bash train.sh ${method} ${devices}
+bash scripts/train.sh ${method} ${devices}
 
 devices_test=${3:-0}
-bash test.sh ${devices_test}
+bash scripts/test.sh ${devices_test}
 
 hostname

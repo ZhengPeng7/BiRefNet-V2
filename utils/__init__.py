@@ -1,5 +1,8 @@
 from .logger import Logger, AverageMeter
-from .data import path_to_image, save_tensor_img
+from .data import (
+    path_to_image, save_tensor_img,
+    load_single_image_pair, load_images_parallel
+)
 from .augmentation import (
     preproc,
     cv_random_flip,
@@ -29,6 +32,8 @@ __all__ = [
     # Data
     'path_to_image',
     'save_tensor_img',
+    'load_single_image_pair',
+    'load_images_parallel',
 
     # Augmentation
     'preproc',

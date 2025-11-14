@@ -5,12 +5,12 @@ from tqdm import tqdm
 import cv2
 import torch
 from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
 
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2
 from utils import save_tensor_img, check_state_dict
 from config import config
-
 
 
 mixed_precision = config.mixed_precision
@@ -24,17 +24,21 @@ else:
 autocast_ctx = torch.amp.autocast(device_type='cuda', dtype=mixed_dtype) if mixed_dtype else nullcontext()
 
 
-def inference(model, data_loader_test, pred_root, method, testset, device=0):
+def inference(model, data_loader_test, pred_root, method, testset, device=0, use_async_save=True):
     model_training = model.training
     if model_training:
         model.eval()
+    if use_async_save:
+        save_executor = ThreadPoolExecutor(max_workers=8)
+        save_futures = []
     for batch in tqdm(data_loader_test, total=len(data_loader_test), dynamic_ncols=True) if config.verbose_eval else data_loader_test:
         inputs = batch[0].to(device)
         label_paths = batch[-1]
         with autocast_ctx, torch.no_grad():
             scaled_preds = model(inputs)[-1].sigmoid().to(torch.float32)
 
-        os.makedirs(os.path.join(pred_root, method, testset), exist_ok=True)
+        test_set_dir = os.path.join(pred_root, method, testset)
+        os.makedirs(test_set_dir, exist_ok=True)
 
         for idx_sample in range(scaled_preds.shape[0]):
             res = torch.nn.functional.interpolate(
@@ -42,8 +46,24 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0):
                 size=cv2.imread(label_paths[idx_sample], cv2.IMREAD_GRAYSCALE).shape[:2],
                 mode='bilinear',
                 align_corners=True
-            )
-            save_tensor_img(res, os.path.join(os.path.join(pred_root, method, testset), label_paths[idx_sample].replace('\\', '/').split('/')[-1]))   # test set dir + file name
+            ).cpu()
+            save_path = os.path.join(test_set_dir, label_paths[idx_sample].replace('\\', '/').split('/')[-1])
+            if use_async_save:
+                future = save_executor.submit(save_tensor_img, res, save_path)
+                save_futures.append(future)
+            else:
+                save_tensor_img(res, save_path)
+        if use_async_save:
+            if len(save_futures) > 500:
+                for _ in range(250):
+                    save_futures.pop(0).result()
+
+    if use_async_save:
+        # Wait for all remaining saves to complete
+        for future in save_futures:
+            future.result()
+
+    save_executor.shutdown(wait=True)
     if model_training:
         model.train()
     return None

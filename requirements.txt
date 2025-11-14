@@ -1,6 +1,6 @@
 torch>=2.5.0
 torchvision
-numpy<2
+numpy
 opencv-python
 timm
 scipy

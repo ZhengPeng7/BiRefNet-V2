@@ -10,11 +10,9 @@ from config import config
 
 class Trainer:
     def __init__(
-        self, data_loaders, model_opt_lrsch, accelerator, args, tb_writer=None,
+        self, train_loader, model, optimizer, lr_scheduler, accelerator, args, tb_writer=None,
     ):
-        self.model, self.optimizer, self.lr_scheduler = model_opt_lrsch
-        self.train_loader = data_loaders
-        self.train_loader, self.model, self.optimizer, self.lr_scheduler = accelerator.prepare(self.train_loader, self.model, self.optimizer, self.lr_scheduler)
+        self.train_loader, self.model, self.optimizer, self.lr_scheduler = train_loader, model, optimizer, lr_scheduler
         self.accelerator = accelerator
         self.args = args
         self.tb_writer = tb_writer

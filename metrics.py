@@ -1,6 +1,6 @@
 import os
 import time
-import concurrent.futures
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import cv2
 from PIL import Image
@@ -10,61 +10,11 @@ from skimage.morphology import skeletonize
 from skimage.morphology import disk
 from skimage.measure import label
 
+from utils.data import load_images_parallel
+
 
 _EPS = np.spacing(1)
 _TYPE = np.float64
-
-
-def load_single_image_pair(args):
-    gt_path, pred_path, idx = args
-    
-    try:
-        pred = pred_path[:-4] + '.png'
-        valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
-        file_exists = False
-        for ext in valid_extensions:
-            if os.path.exists(pred[:-4] + ext):
-                pred = pred[:-4] + ext
-                file_exists = True
-                break
-
-        if not file_exists:
-            print(f'Not exists: {pred}')
-            return None
-
-        gt_ary = cv2.imread(gt_path, cv2.IMREAD_GRAYSCALE)
-        pred_ary = cv2.imread(pred, cv2.IMREAD_GRAYSCALE)
-
-        if gt_ary is None or pred_ary is None:
-            return None
-
-        pred_ary = cv2.resize(pred_ary, (gt_ary.shape[1], gt_ary.shape[0]))
-
-        return {
-            'idx': idx,
-            'gt': gt_ary,
-            'pred': pred_ary,
-            'gt_path': gt_path,
-            'pred_path': pred
-        }
-    except Exception as e:
-        print(f"Error loading {gt_path}: {e}")
-        return None
-
-
-def load_images_parallel(gt_paths, pred_paths, num_workers, verbose):
-    args_list = [(gt_path, pred_path, idx) 
-                 for idx, (gt_path, pred_path) in enumerate(zip(gt_paths, pred_paths))]
-    
-    with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
-        if verbose:
-            results = list(tqdm(executor.map(load_single_image_pair, args_list), total=len(args_list), desc="Loading images", dynamic_ncols=True))
-        else:
-            results = list(executor.map(load_single_image_pair, args_list))
-    
-    # 过滤掉加载失败的图像
-    valid_results = [r for r in results if r is not None]
-    return valid_results
 
 
 def process_metrics_single(data, measures, metrics):
@@ -85,7 +35,7 @@ def process_metrics_single(data, measures, metrics):
     if 'WF' in metrics:
         measures['WF'].step(pred=pred_ary, gt=gt_ary)
     if 'HCE' in metrics:
-        # HCE需要特殊处理
+        # HCE needs skeleton ground truth
         ske_path = gt_path.replace('/gt/', '/ske/')
         if os.path.exists(ske_path):
             ske_ary = cv2.imread(ske_path, cv2.IMREAD_GRAYSCALE)
@@ -105,10 +55,10 @@ def process_metrics_single(data, measures, metrics):
     return measures
 
 
-def process_with_measures(args):
-    """为并行处理创建独立的 measures 对象"""
-    data, metrics = args
-    
+def process_with_measures(args_list):
+    """Create independent measure objects for parallel processing."""
+    data, metrics = args_list
+
     # 创建临时的 measures 对象
     temp_measures = {}
     if 'E' in metrics:
@@ -129,30 +79,29 @@ def process_with_measures(args):
         temp_measures['MBA'] = MBAMeasure()
     if 'BIoU' in metrics:
         temp_measures['BIoU'] = BIoUMeasure()
-    
-    # 处理单个图像
+
     process_metrics_single(data, temp_measures, metrics)
     return temp_measures
 
 
 def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10):
     if num_workers:
-        # 并行处理
+        # parallel computation
         num_workers = min(8, len(image_data))
         args_list = [(data, metrics) for data in image_data]
-        
-        with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
+
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
             if verbose:
                 results = list(tqdm(executor.map(process_with_measures, args_list), total=len(args_list), desc="Computing metrics", dynamic_ncols=True))
             else:
                 results = list(executor.map(process_with_measures, args_list))
-        
-        # 合并结果到主 measures
+
+        # Merge results into main measures
         for temp_measures in results:
             if temp_measures is not None:
                 for metric_name in metrics:
                     if metric_name in measures and metric_name in temp_measures:
-                        # 直接合并各个指标的列表
+                        # Directly merge the lists of each metric
                         if hasattr(measures[metric_name], 'sms'):
                             measures[metric_name].sms.extend(temp_measures[metric_name].sms)
                         if hasattr(measures[metric_name], 'maes'):
@@ -173,19 +122,19 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
                             measures[metric_name].hces.extend(temp_measures[metric_name].hces)
                         if hasattr(measures[metric_name], 'bas'):
                             measures[metric_name].bas.extend(temp_measures[metric_name].bas)
-                            # MBA 需要合并累积统计
+                            # MBA needs to merge cumulative statistics
                             measures[metric_name].all_h += temp_measures[metric_name].all_h
                             measures[metric_name].all_w += temp_measures[metric_name].all_w
                             measures[metric_name].all_max += temp_measures[metric_name].all_max
                         if hasattr(measures[metric_name], 'bious'):
                             measures[metric_name].bious.extend(temp_measures[metric_name].bious)
     else:
-        # 串行处理
+        # serial processing
         iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
-        
+
         for data in iterator:
             measures = process_metrics_single(data, measures, metrics)
-    
+
     return measures
 
 
@@ -258,17 +207,17 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
                     pred = pred[:-4] + ext
                     file_exists = True
                     break
-            
+
             if not file_exists:
                 print('Not exists:', pred)
                 continue
 
             gt_ary = cv2.imread(gt, cv2.IMREAD_GRAYSCALE)
             pred_ary = cv2.imread(pred, cv2.IMREAD_GRAYSCALE)
-            
+
             if gt_ary is None or pred_ary is None:
                 continue
-                
+
             pred_ary = cv2.resize(pred_ary, (gt_ary.shape[1], gt_ary.shape[0]))
 
             if 'E' in metrics:
@@ -302,12 +251,12 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
                 measures['BIoU'].step(pred=pred_ary, gt=gt_ary)
 
     results = collect_results(measures, metrics)
-    
+
     if verbose:
         total_time = time.time() - start_time
         processing_method = "parallel" if use_parallel else "serial"
         print(f"Evaluation completed in {total_time:.2f}s using {processing_method} processing")
-    
+
     return results
 
 
@@ -892,7 +841,7 @@ class MBAMeasure:
 
         :return: ba
         """
-    
+
         gt = gt.astype(np.uint8)
         pred = pred.astype(np.uint8)
 
@@ -930,7 +879,7 @@ class BIoUMeasure:
     def __init__(self, dilation_ratio=0.02):
         self.bious = []
         self.dilation_ratio = dilation_ratio
-            
+
     def mask_to_boundary(self, mask):
         h, w = mask.shape
         img_diag = np.sqrt(h ** 2 + w ** 2)
@@ -957,15 +906,15 @@ class BIoUMeasure:
         gt = (gt * 255).astype(np.uint8)
         gt = self.mask_to_boundary(gt)
         gt = gt > 128
-            
+
         bins = np.linspace(0, 256, 257)
         fg_hist, _ = np.histogram(pred[gt], bins=bins) # ture positive
         bg_hist, _ = np.histogram(pred[~gt], bins=bins) # false positive
-        fg_w_thrs = np.cumsum(np.flip(fg_hist), axis=0) 
+        fg_w_thrs = np.cumsum(np.flip(fg_hist), axis=0)
         bg_w_thrs = np.cumsum(np.flip(bg_hist), axis=0)
         TPs = fg_w_thrs
         Ps = fg_w_thrs + bg_w_thrs # positives
-        Ps[Ps == 0] = 1 
+        Ps[Ps == 0] = 1
         T = max(np.count_nonzero(gt), 1)
 
         ious = TPs / (T + bg_w_thrs)

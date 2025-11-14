@@ -1,5 +1,8 @@
+import os
 import cv2
 from PIL import Image
+from concurrent.futures import ThreadPoolExecutor
+from tqdm import tqdm
 from torchvision import transforms
 
 
@@ -20,9 +23,63 @@ def path_to_image(path, size=(1024, 1024), color_type=['rgb', 'gray'][0]):
     return image
 
 
-def save_tensor_img(tenor_im, path):
-    im = tenor_im.cpu().clone()
-    im = im.squeeze(0)
-    tensor2pil = transforms.ToPILImage()
-    im = tensor2pil(im)
-    im.save(path)
+def save_tensor_img(tensor_im, path):
+    """Save a tensor image to file.
+
+    Args:
+        tensor_im: Tensor of shape (1, C, H, W) or (C, H, W)
+        path: Output file path
+    """
+    transforms.ToPILImage()(tensor_im.squeeze(0)).save(path)
+
+
+def load_single_image_pair(args_list):
+    gt_path, pred_path, idx = args_list
+
+    try:
+        pred = pred_path[:-4] + '.png'
+        valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
+        file_exists = False
+        for ext in valid_extensions:
+            if os.path.exists(pred[:-4] + ext):
+                pred = pred[:-4] + ext
+                file_exists = True
+                break
+
+        if not file_exists:
+            print(f'Not exists: {pred}')
+            return None
+
+        gt_ary = cv2.imread(gt_path, cv2.IMREAD_GRAYSCALE)
+        pred_ary = cv2.imread(pred, cv2.IMREAD_GRAYSCALE)
+
+        if gt_ary is None or pred_ary is None:
+            return None
+
+        pred_ary = cv2.resize(pred_ary, (gt_ary.shape[1], gt_ary.shape[0]))
+
+        return {
+            'idx': idx,
+            'gt': gt_ary,
+            'pred': pred_ary,
+            'gt_path': gt_path,
+            'pred_path': pred
+        }
+    except Exception as e:
+        print(f"Error loading {gt_path}: {e}")
+        return None
+
+
+def load_images_parallel(gt_paths, pred_paths, num_workers, verbose):
+    args_list = [(gt_path, pred_path, idx)
+                 for idx, (gt_path, pred_path) in enumerate(zip(gt_paths, pred_paths))]
+
+    with ThreadPoolExecutor(max_workers=num_workers) as executor:
+        if verbose:
+            results = list(tqdm(executor.map(load_single_image_pair, args_list), total=len(args_list), desc="Loading images", dynamic_ncols=True))
+        else:
+            results = list(executor.map(load_single_image_pair, args_list))
+
+    # Remove None results
+    valid_results = [r for r in results if r is not None]
+    return valid_results

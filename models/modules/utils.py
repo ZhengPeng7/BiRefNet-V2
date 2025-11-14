@@ -8,6 +8,7 @@ def image2patches(image, grid_h=2, grid_w=2, patch_ref=None, transformation='b c
     patches = rearrange(image, transformation, hg=grid_h, wg=grid_w)
     return patches
 
+
 def patches2image(patches, grid_h=2, grid_w=2, patch_ref=None, transformation='(b hg wg) c h w -> b c (hg h) (wg w)'):
     if patch_ref is not None:
         grid_h, grid_w = patch_ref.shape[-2] // patches[0].shape[-2], patch_ref.shape[-1] // patches[0].shape[-1]
@@ -17,9 +18,9 @@ def patches2image(patches, grid_h=2, grid_w=2, patch_ref=None, transformation='(
 
 def build_act_layer(act_layer):
     if act_layer == 'ReLU':
-        return nn.ReLU(inplace=True)
+        return nn.ReLU()
     elif act_layer == 'SiLU':
-        return nn.SiLU(inplace=True)
+        return nn.SiLU()
     elif act_layer == 'GELU':
         return nn.GELU()
     raise NotImplementedError(f'build_act_layer does not support {act_layer}')

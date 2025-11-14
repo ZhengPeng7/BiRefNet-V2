@@ -89,7 +89,7 @@ def refine_foreground(image, mask, r=90, device='cuda'):
         mask = mask.unsqueeze(0)
 
         estimated_foreground = FB_blur_fusion_foreground_estimator_gpu_2(image, mask, r=r)
-        
+
         estimated_foreground = estimated_foreground.squeeze()
         estimated_foreground = (estimated_foreground.mul(255.0)).to(torch.uint8)
         estimated_foreground = estimated_foreground.permute(1, 2, 0).contiguous().cpu().numpy().astype(np.uint8)

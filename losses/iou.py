@@ -34,17 +34,17 @@ class PatchIoULoss(nn.Module):
         """
         B, C, H, W = target.shape
         win_y = win_x = self.patch_size
-        
+
         losses = []
         for anchor_y in range(0, H, win_y):
             for anchor_x in range(0, W, win_x):
                 patch_pred = pred[:, :, anchor_y:anchor_y+win_y, anchor_x:anchor_x+win_x]
                 patch_target = target[:, :, anchor_y:anchor_y+win_y, anchor_x:anchor_x+win_x]
-                
+
                 if patch_pred.numel() > 0:
                     patch_loss = self.iou_loss(patch_pred, patch_target)
                     losses.append(patch_loss)
-        
+
         if len(losses) == 0:
             return torch.tensor(0., device=pred.device, requires_grad=True)
 

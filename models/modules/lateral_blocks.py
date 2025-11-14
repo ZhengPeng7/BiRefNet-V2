@@ -1,7 +1,5 @@
 import torch.nn as nn
 
-from config import config
-
 
 class BasicLatBlk(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, ks=1, s=1, p=0):

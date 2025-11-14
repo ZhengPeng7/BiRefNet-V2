@@ -2,7 +2,9 @@
 # Set dst repo here.
 repo=$1
 mkdir ../${repo}
+mkdir ../${repo}/scripts
 mkdir ../${repo}/utils
+mkdir ../${repo}/engine
 mkdir ../${repo}/losses
 mkdir ../${repo}/models
 mkdir ../${repo}/models/backbones
@@ -10,7 +12,9 @@ mkdir ../${repo}/models/modules
 
 cp ./*.sh ../${repo}
 cp ./*.py ../${repo}
+cp ./scripts/*.sh ../${repo}/scripts
 cp ./utils/*.py ../${repo}/utils
+cp ./engine/*.py ../${repo}/engine
 cp ./losses/*.py ../${repo}/losses
 cp ./models/*.py ../${repo}/models
 cp ./models/backbones/*.py ../${repo}/models/backbones
