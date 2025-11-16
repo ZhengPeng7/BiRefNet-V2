@@ -2,10 +2,10 @@ import os
 import argparse
 from glob import glob
 from tqdm import tqdm
-import cv2
-import torch
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
+import cv2
+import torch
 
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2

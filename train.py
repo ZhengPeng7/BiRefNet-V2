@@ -34,7 +34,6 @@ def main():
     if config.rand_seed is not None:
         set_seed(config.rand_seed + device)
 
-    # args.logger.info("Model details:"); logger.info(model)
     args.logger.info("datasets: load_all={}, compile={}.".format(config.load_all, config.compile))
     args.logger.info("argparser:\n", args)
     args.logger.info(accelerator.state)
@@ -43,7 +42,7 @@ def main():
     if accelerator.is_main_process:
         tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))
     else:
-        # Have tried all methods but still unable to solve it by torch 2.9.1.
+        # Have tried all methods but still unable to solve it by torch 2.9.1. Problems exist in 1x1 convs in ASPP, inward_ref, etc.
         warnings.filterwarnings("ignore", message="Grad strides do not match bucket view strides", category=UserWarning)
         tb_writer = None
 

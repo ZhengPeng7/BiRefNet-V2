@@ -55,7 +55,7 @@ class Config:
         self.ms_supervision = True
         self.out_ref = self.ms_supervision and True
         self.dec_ipt = True
-        self.dec_ipt_split = True
+        self.dec_ipt_split = True and self.dec_ipt
         self.cxt_num = [0, 3][1]    # multi-scale skip connections from encoder
         self.mul_scl_ipt = ['', 'add', 'cat'][2]
         self.dec_att = ['', 'ASPP'][1]

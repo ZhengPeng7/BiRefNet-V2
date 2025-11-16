@@ -11,6 +11,7 @@ from models.modules.decoder_blocks import BasicDecBlk, ResBlk
 from models.modules.lateral_blocks import BasicLatBlk
 from models.modules.aspp import ASPP
 from models.modules.utils import image2patches, build_norm_layer, build_act_layer
+from utils.model import get_model_complexity
 
 
 class BiRefNetv2(
@@ -103,6 +104,20 @@ class BiRefNetv2(
         class_preds_lst = [class_preds]
         return [scaled_preds, class_preds_lst] if self.training else scaled_preds
 
+    def complexity(self, input_size=None, verbose=True):
+        """Analyze model complexity (parameters and FLOPs).
+
+        Args:
+            input_size: Input tensor size (B, C, H, W), default uses config.size
+            verbose: Whether to print detailed information
+
+        Returns:
+            dict: Complexity statistics
+        """
+        if input_size is None:
+            input_size = (1, 3, self.config.size[0], self.config.size[1])
+        return get_model_complexity(self, input_size, verbose)
+
 
 class Decoder(nn.Module):
     def __init__(self, channels):
@@ -143,6 +158,8 @@ class Decoder(nn.Module):
         dec_blk_out_channels = [c for c in bb_neck_out_channels[1:]] + [bb_neck_out_channels[-1] // 2]
         if self.config.dec_ipt:
             dec_blk_in_channels = [bb_neck_out_channels[i] + ipt_blk_out_channels[max(0, i - 1)] for i in range(len(bb_neck_out_channels))]
+        else:
+            dec_blk_in_channels = [bb_neck_out_channels[i] for i in range(len(bb_neck_out_channels))]
 
         self.decoder_block4 = DecoderBlock(dec_blk_in_channels[0], dec_blk_out_channels[0])     # + neck_x3
         self.decoder_block3 = DecoderBlock(dec_blk_in_channels[1], dec_blk_out_channels[1])
@@ -162,9 +179,9 @@ class Decoder(nn.Module):
 
             if self.config.out_ref:
                 _N = 16
-                self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
 
                 self.gdt_convs_pred_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
