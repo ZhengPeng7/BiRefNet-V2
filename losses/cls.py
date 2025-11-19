@@ -1,5 +1,5 @@
 import torch.nn as nn
-from config import config
+from configs.config import config
 
 
 class ClsLoss(nn.Module):

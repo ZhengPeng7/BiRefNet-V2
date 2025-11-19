@@ -4,7 +4,7 @@ import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from config import config
+from configs.config import config
 
 
 class Mlp(nn.Module):

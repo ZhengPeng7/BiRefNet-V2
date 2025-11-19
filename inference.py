@@ -10,7 +10,7 @@ import torch
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2
 from utils import save_tensor_img, check_state_dict
-from config import config
+from configs.config import config
 
 
 mixed_precision = config.mixed_precision

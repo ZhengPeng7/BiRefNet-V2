@@ -4,7 +4,7 @@ import torch.optim as optim
 
 from utils import check_state_dict, pytorch_version_tuple
 from models.birefnetv2 import BiRefNetv2
-from config import config
+from configs.config import config
 
 
 def init_models_optimizers(train_loader, args, device):

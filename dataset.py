@@ -7,7 +7,7 @@ from PIL import Image
 from torch.utils import data
 from torchvision import transforms
 
-from config import config
+from configs.config import config
 from utils import path_to_image, preproc
 
 

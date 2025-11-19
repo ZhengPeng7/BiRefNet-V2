@@ -1,0 +1,77 @@
+import os
+
+
+class ConfigModel:
+    def __init__(self, base) -> None:
+        # MODEL settings
+        self.ms_supervision = True
+        self.out_ref = self.ms_supervision and True
+        self.dec_ipt = True
+        self.dec_ipt_split = True and self.dec_ipt
+        self.cxt_num = [0, 3][1]    # multi-scale skip connections from encoder
+        self.mul_scl_ipt = ['', 'add', 'cat'][2]
+        self.dec_att = ['', 'ASPP'][1]
+        self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
+        self.dec_blk = ['BasicDecBlk', 'ResBlk'][0]
+        self.norm = ['LN', 'BN', 'GN'][0]
+        self.act = ['GELU', 'ReLU', 'SiLU'][0]
+
+        # Backbone settings
+        self.bb = [
+            'vgg16', 'vgg16bn', 'resnet50',
+
+            'swin_v1_l', 'swin_v1_b',
+            'swin_v1_s', 'swin_v1_t',
+
+            'pvt_v2_b5', 'pvt_v2_b2',
+            'pvt_v2_b1', 'pvt_v2_b0',
+
+            'dino_v3_7b', 'dino_v3_h_plus', 'dino_v3_l',
+            'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',
+        ][14]
+        self.freeze_bb = 'dino_v3' in self.bb
+        self.lateral_channels_in_collection = {
+            'vgg16': [512, 512, 256, 128], 'vgg16bn': [512, 512, 256, 128], 'resnet50': [2048, 1024, 512, 256],
+
+            'dino_v3_7b': [4096] * 4, 'dino_v3_h_plus': [1280] * 4, 'dino_v3_l': [1024] * 4,
+            'dino_v3_b': [768] * 4, 'dino_v3_s_plus': [384] * 4, 'dino_v3_s': [384] * 4,
+
+            'swin_v1_l': [1536, 768, 384, 192], 'swin_v1_b': [1024, 512, 256, 128],
+            'swin_v1_s': [768, 384, 192, 96], 'swin_v1_t': [768, 384, 192, 96],
+
+            'pvt_v2_b5': [512, 320, 128, 64], 'pvt_v2_b2': [512, 320, 128, 64],
+            'pvt_v2_b1': [512, 320, 128, 64], 'pvt_v2_b0': [256, 160, 64, 32],
+        }[self.bb]
+        if self.mul_scl_ipt == 'cat':
+            self.lateral_channels_in_collection = [channel * 2 for channel in self.lateral_channels_in_collection]
+        self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []
+
+        # MODEL settings - inactive
+        self.lat_blk = ['BasicLatBlk'][0]
+        self.dec_channels_inter = ['fixed', 'adap'][0]
+        self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
+        self.model = [
+            'BiRefNetv2',
+        ][0]
+
+        # PATH settings - inactive
+        self.weights_root_dir = os.path.join(base.sys_home_dir, 'weights/cv')
+        model_name_to_weights_file = {
+            'dino_v3_7b': 'vit_7b_patch16_dinov3.lvd1689m.pth', 'dino_v3_h_plus': 'vit_huge_plus_patch16_dinov3.lvd1689m.pth',
+            'dino_v3_l': 'vit_large_patch16_dinov3.lvd1689m.pth', 'dino_v3_b': 'vit_base_patch16_dinov3.lvd1689m.pth',
+            'dino_v3_s_plus': 'vit_small_plus_patch16_dinov3.lvd1689m.pth', 'dino_v3_s': 'vit_small_patch16_dinov3.lvd1689m.pth',
+            'swin_v1_l': 'swin_large_patch4_window12_384_22kto1k.pth', 'swin_v1_b': 'swin_base_patch4_window12_384_22kto1k.pth',
+            'swin_v1_t': 'swin_tiny_patch4_window7_224_22kto1k_finetune.pth', 'swin_v1_s': 'swin_small_patch4_window7_224_22kto1k_finetune.pth',
+            'pvt_v2_b5': 'pvt_v2_b5.pth', 'pvt_v2_b2': 'pvt_v2_b2.pth', 'pvt_v2_b1': 'pvt_v2_b1.pth', 'pvt_v2_b0': 'pvt_v2_b0.pth',
+        }
+        self.weights = {}
+        for model_name, weights_file in model_name_to_weights_file.items():
+            if 'dino_v3' in model_name:
+                model_name_dir = 'DINOv3-timm'
+            elif 'swin_v1' in model_name:
+                model_name_dir = 'swin'
+            elif 'pvt_v2' in model_name:
+                model_name_dir = 'pvt'
+            else:
+                model_name_dir = ''
+            self.weights[model_name] = os.path.join(self.weights_root_dir, model_name_dir, weights_file)

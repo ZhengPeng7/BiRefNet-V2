@@ -8,7 +8,7 @@ from losses.cnt import ContourLoss
 from losses.reg import ThrReg_loss
 from losses.cls import ClsLoss
 
-from config import config
+from configs.config import config
 
 
 class PixLoss(nn.Module):

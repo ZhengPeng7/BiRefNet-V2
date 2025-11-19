@@ -13,8 +13,8 @@ echo Inference finished at $(date)
 # Evaluation
 log_dir=e_logs && mkdir ${log_dir}
 
-task=$(python3 config.py --print_task)
-testsets=$(python3 config.py --print_testsets)
+task=$(python3 -m configs.config --print_task)
+testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
 

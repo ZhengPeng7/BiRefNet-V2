@@ -1,7 +1,7 @@
 import torch
 
 from dataset import MyData, custom_collate_fn
-from config import config
+from configs.config import config
 
 
 def prepare_dataloader(dataset: torch.utils.data.Dataset, batch_size: int, is_train=True):

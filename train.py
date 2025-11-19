@@ -7,7 +7,7 @@ from torch.utils.tensorboard import SummaryWriter
 
 from engine import get_accelerator, init_data_loaders, init_models_optimizers, Trainer
 from utils import Logger, set_seed, pytorch_version_tuple
-from config import config
+from configs.config import config
 
 
 if pytorch_version_tuple >= (2, 5, 0):

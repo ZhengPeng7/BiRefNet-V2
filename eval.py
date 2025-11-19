@@ -4,7 +4,7 @@ from glob import glob
 import prettytable as pt
 
 from metrics import evaluator, sort_and_round_scores
-from config import config
+from configs.config import config
 
 
 def do_eval(args):

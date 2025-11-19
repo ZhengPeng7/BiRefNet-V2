@@ -5,7 +5,7 @@ import torch.nn as nn
 
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from config import config
+from configs.config import config
 
 
 class Mlp(nn.Module):

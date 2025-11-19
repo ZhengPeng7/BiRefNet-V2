@@ -4,7 +4,7 @@ import torch.nn as nn
 from losses.loss import PixLoss
 from losses.cls import ClsLoss
 from utils import AverageMeter
-from config import config
+from configs.config import config
 
 
 
