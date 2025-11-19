@@ -9,43 +9,40 @@ class IoULoss(nn.Module):
     def forward(self, pred, target):
         b = pred.shape[0]
         IoU = 0.0
-        for i in range(0, b):
+        for idx_sample in range(0, b):
             # compute the IoU of the foreground
-            Iand1 = torch.sum(target[i, :, :, :] * pred[i, :, :, :])
-            Ior1 = torch.sum(target[i, :, :, :]) + torch.sum(pred[i, :, :, :]) - Iand1
+            Iand1 = torch.sum(target[idx_sample, :, :, :] * pred[idx_sample, :, :, :])
+            Ior1 = torch.sum(target[idx_sample, :, :, :]) + torch.sum(pred[idx_sample, :, :, :]) - Iand1
             IoU1 = Iand1 / Ior1
             # IoU loss is (1-IoU1)
-            IoU = IoU + (1-IoU1)
+            IoU = IoU + (1 - IoU1)
         # return IoU/b
         return IoU
 
 
 class PatchIoULoss(nn.Module):
-    def __init__(self, patch_size=64):
+    def __init__(self):
         super(PatchIoULoss, self).__init__()
-        self.iou_loss = IoULoss()
-        self.patch_size = patch_size
 
     def forward(self, pred, target):
         """
         Args:
-            pred: (B, C, H, W)
-            target: (B, C, H, W)
+            pred: (B, 1, H, W)
+            target: (B, 1, H, W)
         """
-        B, C, H, W = target.shape
-        win_y = win_x = self.patch_size
+        b, c, h, w = pred.shape
+        patch_h, patch_w = h // 4, w // 4
 
-        losses = []
-        for anchor_y in range(0, H, win_y):
-            for anchor_x in range(0, W, win_x):
-                patch_pred = pred[:, :, anchor_y:anchor_y+win_y, anchor_x:anchor_x+win_x]
-                patch_target = target[:, :, anchor_y:anchor_y+win_y, anchor_x:anchor_x+win_x]
+        pred_patches = pred.unfold(2, patch_h, patch_h).unfold(3, patch_w, patch_w)
+        target_patches = target.unfold(2, patch_h, patch_h).unfold(3, patch_w, patch_w)
 
-                if patch_pred.numel() > 0:
-                    patch_loss = self.iou_loss(patch_pred, patch_target)
-                    losses.append(patch_loss)
+        pred_patches = pred_patches.contiguous().view(-1, c, patch_h, patch_w)
+        target_patches = target_patches.contiguous().view(-1, c, patch_h, patch_w)
 
-        if len(losses) == 0:
-            return torch.tensor(0., device=pred.device, requires_grad=True)
+        smooth = 1.0
+        intersection = (pred_patches * target_patches).sum(dim=(1, 2, 3))
+        total = (pred_patches + target_patches).sum(dim=(1, 2, 3))
+        union = total - intersection
 
-        return torch.stack(losses).mean()
+        iou = (intersection + smooth) / (union + smooth)
+        return 1 - iou.mean()

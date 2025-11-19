@@ -25,12 +25,11 @@ class ConfigTrain:
         # Loss
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
-                # not 0 means opening this loss
-                # original rate -- 1 : 30 : 1.5 : 0.2, bce x 30
                 'bce': 30 * 1,          # high performance
                 'iou': 0.5 * 1,         # 0 / 255
                 'ssim': 10 * 1,          # help contours,
-                'ot_boundary': 10 * 0,  # boundary loss with optimal transport.
+                'ot_boundary': 10 * 1,  # boundary loss with optimal transport.
+
                 'iou_patch': 0.5 * 0,   # 0 / 255, win_size = (64, 64)
                 'mae': 30 * 0,
                 'mse': 30 * 0,         # can smooth the saliency map

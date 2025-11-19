@@ -24,7 +24,7 @@ class PixLoss(nn.Module):
         self.criterions_last = {}
         if self.lambdas_pix_last.get('bce', 0):
             self.criterions_last['bce'] = nn.BCELoss()
-        if self.lambdas_pix_last.get('ot_boiouundary', 0):
+        if self.lambdas_pix_last.get('iou', 0):
             self.criterions_last['iou'] = IoULoss()
         if self.lambdas_pix_last.get('iou_patch', 0):
             self.criterions_last['iou_patch'] = PatchIoULoss()
@@ -42,27 +42,26 @@ class PixLoss(nn.Module):
             self.criterions_last['structure'] = StructureLoss()
         if self.lambdas_pix_last.get('ot_boundary', 0):
             self.criterions_last['ot_boundary'] = OTBoundaryLoss(
-                max_samples=2 ** 12,  # Balance between precision and memory
-                epsilon=0.01,
-                scaling=0.8,
-                blur=0.02,
+                scaling=0.5,
+                blur=0.01,
+                max_samples=2**12,
+                sampling_ratio=0.8,
             )
 
     def forward(self, scaled_preds, gt, pix_loss_lambda=1.0):
         loss = 0.
         loss_dict = {}
         for idx_scaled_pred, pred_lvl in enumerate(scaled_preds):
-            if idx_scaled_pred == len(scaled_preds) - 1:
-                lambda_loss = 1.0
-            else:
-                # Given non-last supervision fewer weights.
-                lambda_loss = 1.0
+            # May give non-last supervision fewer weights.
+            lambda_loss = 1.0 if idx_scaled_pred == len(scaled_preds) - 1 else 1.0 * 1.0
             if pred_lvl.shape != gt.shape:
                 pred_lvl = nn.functional.interpolate(pred_lvl, size=gt.shape[2:], mode='bilinear', align_corners=True)
+            pred_lvl = pred_lvl.sigmoid()
             for criterion_name, criterion in self.criterions_last.items():
+                # check the logic of applying loss to all preds or only last pred!
                 if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds:
                     continue
-                _loss = criterion(pred_lvl.sigmoid(), gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
+                _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
                 loss += _loss
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
                 # print(criterion_name, _loss.item())
