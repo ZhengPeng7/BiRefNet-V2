@@ -35,7 +35,10 @@ def main():
         set_seed(config.rand_seed + device)
 
     args.logger.info("datasets: load_all={}, compile={}.".format(config.load_all, config.compile))
-    args.logger.info("argparser:\n", args)
+    args.logger.info("argparser:")
+    for key, value in vars(args).items():
+        if key != 'logger':
+            args.logger.info(f"  {key}: {value}")
     args.logger.info(accelerator.state)
     args.logger.info(f'backbone: {config.bb}, freeze_bb:, {config.freeze_bb}, batch size:, {config.batch_size}')
 
@@ -57,6 +60,8 @@ def main():
     )
 
     for epoch in range(config.epoch_st, args.epochs+1):
+        if epoch > 30 and 0:
+            break  # for debug only
         train_loss = trainer.train_epoch(epoch)
         # Save checkpoint
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:

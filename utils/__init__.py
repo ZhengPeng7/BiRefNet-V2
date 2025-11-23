@@ -1,4 +1,4 @@
-from .logger import Logger, AverageMeter
+from .logger import Logger, AverageMeter, enable_profiling
 from .data import path_to_image, save_tensor_img, load_single_image_pair, load_images_parallel
 from .augmentation import preproc, cv_random_flip, random_crop, random_rotate, color_enhance, random_gaussian, random_pepper
 from .image import refine_foreground
@@ -10,6 +10,7 @@ __all__ = [
     # Logger
     'Logger',
     'AverageMeter',
+    'enable_profiling',
 
     # Data
     'path_to_image',

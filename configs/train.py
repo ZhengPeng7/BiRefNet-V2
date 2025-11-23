@@ -4,17 +4,6 @@ import math
 class ConfigTrain:
     def __init__(self, base) -> None:
         # TRAINING settings
-        self.finetune_last_epochs = [
-            0,
-            {
-                'DIS5K': -00,
-                'COD': -20,
-                'HRSOD': -20,
-                'General': -20,
-                'General-2K': -20,
-                'Matting': -10,
-            }[base.task]
-        ][1]    # choose 0 to skip
         self.lr = 3e-4 * math.sqrt(base.batch_size / 4)     # DIS needs high lr to converge faster. Adapt the lr linearly
         self.optimizer = ['AdamW', 'Lion', 'Muon'][0]
 
@@ -26,9 +15,9 @@ class ConfigTrain:
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,          # high performance
-                'iou': 0.5 * 1,         # 0 / 255
-                'ssim': 10 * 1,          # help contours,
-                'ot_boundary': 10 * 1,  # boundary loss with optimal transport.
+                'iou': 1.5 * 1,         # 0 / 255
+                'ssim': 200 * 1,          # help contours,
+                'ot': 100 * 1,  # boundary loss with optimal transport.
 
                 'iou_patch': 0.5 * 0,   # 0 / 255, win_size = (64, 64)
                 'mae': 30 * 0,

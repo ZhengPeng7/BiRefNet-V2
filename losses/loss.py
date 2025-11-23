@@ -2,7 +2,7 @@ import torch.nn as nn
 
 from losses.iou import IoULoss, PatchIoULoss
 from losses.ssim import SSIMLoss
-from losses.ot import OTBoundaryLoss
+from losses.ot import DynamicOTBoundaryLoss, DynamicOTRegionLoss, DynamicHybridOTLoss
 from losses.structure import StructureLoss
 from losses.cnt import ContourLoss
 from losses.reg import ThrReg_loss
@@ -19,7 +19,7 @@ class PixLoss(nn.Module):
         super(PixLoss, self).__init__()
         self.config = config
         self.lambdas_pix_last = self.config.lambdas_pix_last
-        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot_boundary'})
+        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot'})
 
         self.criterions_last = {}
         if self.lambdas_pix_last.get('bce', 0):
@@ -40,13 +40,20 @@ class PixLoss(nn.Module):
             self.criterions_last['cnt'] = ContourLoss()
         if self.lambdas_pix_last.get('structure', 0):
             self.criterions_last['structure'] = StructureLoss()
-        if self.lambdas_pix_last.get('ot_boundary', 0):
-            self.criterions_last['ot_boundary'] = OTBoundaryLoss(
-                scaling=0.5,
-                blur=0.01,
-                max_samples=2**12,
-                sampling_ratio=0.8,
-            )
+        if self.lambdas_pix_last.get('ot', 0):
+            self.criterions_last['ot'] = [
+                DynamicOTBoundaryLoss(min_blur=0.01, max_blur=0.05, max_samples=2**12, sampling_ratio=0.8),
+                DynamicOTRegionLoss(),
+                DynamicHybridOTLoss(),
+            ][0]
+
+    def step(self, current_step, total_steps):
+        """
+        Forward the step call to any sub-loss that supports it (e.g., DynamicOTBoundaryLoss).
+        """
+        for criterion_name, criterion in self.criterions_last.items():
+            if hasattr(criterion, 'step'):
+                criterion.step(current_step, total_steps)
 
     def forward(self, scaled_preds, gt, pix_loss_lambda=1.0):
         loss = 0.
