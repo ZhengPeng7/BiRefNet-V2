@@ -55,9 +55,9 @@ class PixLoss(nn.Module):
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
 
-    def reduce_weights(self, ft_dict_scales={'iou': 1.0, 'ot': 1.0, 'ssim': 0.5}):
+    def adapt_losses_for_more_refined_training(self, ft_dict_scales={'iou': 1.0, 'ot': 1.0, 'ssim': 0.5}):
         """
-        Reduce the weights of certain losses for finetuning.
+        Adapt losses for more refined training in the last few epochs.
         """
         for k in self.lambdas_pix_last:
             if k in ft_dict_scales:

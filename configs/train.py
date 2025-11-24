@@ -6,7 +6,7 @@ class ConfigTrain:
         # TRAINING settings
         self.lr = 3e-4 * math.sqrt(base.batch_size / 4)     # DIS needs high lr to converge faster. Adapt the lr linearly
         self.optimizer = ['AdamW', 'Lion', 'Muon'][1]
-        self.reduce_weights_epochs = 10                     # The last epochs to reduce certain loss weights for finetuning.
+        self.more_refined_training_epoch = 10                     # The last epochs to adapt losses for more refined training.
 
         # TRAINING settings - inactive
         self.epoch_st = 1
