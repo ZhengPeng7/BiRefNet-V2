@@ -12,7 +12,7 @@ mkdir ../${repo}/models/backbones
 mkdir ../${repo}/models/birefnetv2
 mkdir ../${repo}/models/modules
 
-pwd
+echo "$(pwd) -> ../${repo}"
 # cp ./*.sh ../${repo}
 cp ./*.py ../${repo}
 cp ./scripts/*.sh ../${repo}/scripts

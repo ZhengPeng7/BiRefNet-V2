@@ -4,12 +4,12 @@
 method=${1:-"BiRefNetv2"}
 task=$(python3 -m configs.config --print_task)
 case "${task}" in
-    'DIS5K') epochs=50 && val_last=40 && step=10 ;;
-    'COD') epochs=150 && val_last=50 && step=5 ;;
-    'HRSOD') epochs=150 && val_last=50 && step=5 ;;
-    'General') epochs=200 && val_last=50 && step=5 ;;
-    'General-2K') epochs=250 && val_last=30 && step=2 ;;
-    'Matting') epochs=150 && val_last=50 && step=5 ;;
+    'DIS5K') epochs=50 && save_last=40 && save_step=10 ;;
+    'COD') epochs=150 && save_last=50 && save_step=5 ;;
+    'HRSOD') epochs=150 && save_last=50 && save_step=5 ;;
+    'General') epochs=200 && save_last=50 && save_step=5 ;;
+    'General-2K') epochs=250 && save_last=30 && save_step=2 ;;
+    'Matting') epochs=150 && save_last=50 && save_step=5 ;;
 esac
 
 # Train

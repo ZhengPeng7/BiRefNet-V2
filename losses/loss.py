@@ -55,6 +55,16 @@ class PixLoss(nn.Module):
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
 
+    def reduce_weights(self, ft_dict_scales={'iou': 1.0, 'ot': 1.0, 'ssim': 0.5}):
+        """
+        Reduce the weights of certain losses for finetuning.
+        """
+        for k in self.lambdas_pix_last:
+            if k in ft_dict_scales:
+                self.lambdas_pix_last[k] *= ft_dict_scales[k]
+            else:
+                self.lambdas_pix_last[k] = 0.0
+
     def forward(self, scaled_preds, gt, pix_loss_lambda=1.0):
         loss = 0.
         loss_dict = {}
@@ -66,7 +76,7 @@ class PixLoss(nn.Module):
             pred_lvl = pred_lvl.sigmoid()
             for criterion_name, criterion in self.criterions_last.items():
                 # check the logic of applying loss to all preds or only last pred!
-                if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds:
+                if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds and self.lambdas_pix_last[criterion_name] > 0:
                     continue
                 _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
                 loss += _loss

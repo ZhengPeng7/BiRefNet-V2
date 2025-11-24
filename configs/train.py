@@ -5,7 +5,8 @@ class ConfigTrain:
     def __init__(self, base) -> None:
         # TRAINING settings
         self.lr = 3e-4 * math.sqrt(base.batch_size / 4)     # DIS needs high lr to converge faster. Adapt the lr linearly
-        self.optimizer = ['AdamW', 'Lion', 'Muon'][0]
+        self.optimizer = ['AdamW', 'Lion', 'Muon'][1]
+        self.reduce_weights_epochs = 10                     # The last epochs to reduce certain loss weights for finetuning.
 
         # TRAINING settings - inactive
         self.epoch_st = 1
@@ -14,6 +15,7 @@ class ConfigTrain:
         # Loss
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
+                # Keep all losses at the same quantity scale.
                 'bce': 30 * 1,          # high performance
                 'iou': 1.5 * 1,         # 0 / 255
                 'ssim': 200 * 1,          # help contours,
