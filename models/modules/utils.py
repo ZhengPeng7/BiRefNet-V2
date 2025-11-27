@@ -2,17 +2,17 @@ from einops import rearrange
 import torch.nn as nn
 
 
-def image2patches(image, grid_h=2, grid_w=2, patch_ref=None, transformation='b c (hg h) (wg w) -> (b hg wg) c h w'):
+def image2patches(image, ks_h=2, ks_w=2, patch_ref=None, transformation='b c (h hg) (w wg) -> b (c hg wg) h w'):
     if patch_ref is not None:
-        grid_h, grid_w = image.shape[-2] // patch_ref.shape[-2], image.shape[-1] // patch_ref.shape[-1]
-    patches = rearrange(image, transformation, hg=grid_h, wg=grid_w)
+        ks_h, ks_w = image.shape[-2] // patch_ref.shape[-2], image.shape[-1] // patch_ref.shape[-1]
+    patches = rearrange(image, transformation, hg=ks_h, wg=ks_w)
     return patches
 
 
-def patches2image(patches, grid_h=2, grid_w=2, patch_ref=None, transformation='(b hg wg) c h w -> b c (hg h) (wg w)'):
+def patches2image(patches, ks_h=2, ks_w=2, patch_ref=None, transformation='b (c hg wg) h w -> b c (h hg) (w wg)'):
     if patch_ref is not None:
-        grid_h, grid_w = patch_ref.shape[-2] // patches[0].shape[-2], patch_ref.shape[-1] // patches[0].shape[-1]
-    image = rearrange(patches, transformation, hg=grid_h, wg=grid_w)
+        ks_h, ks_w = patch_ref.shape[-2] // patches[0].shape[-2], patch_ref.shape[-1] // patches[0].shape[-1]
+    image = rearrange(patches, transformation, hg=ks_h, wg=ks_w)
     return image
 
 

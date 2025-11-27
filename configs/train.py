@@ -4,9 +4,10 @@ import math
 class ConfigTrain:
     def __init__(self, base) -> None:
         # TRAINING settings
-        self.lr = 3e-4 * math.sqrt(base.batch_size / 4)     # DIS needs high lr to converge faster. Adapt the lr linearly
+        self.lr = 3e-4 * math.sqrt(base.batch_size / 4)                             # DIS needs high lr to converge faster. Adapt the lr linearly
         self.optimizer = ['AdamW', 'Lion', 'Muon'][1]
-        self.more_refined_training_epoch = 10                     # The last epochs to adapt losses for more refined training.
+        self.more_refined_training_epoch = 0                                        # The last epochs to adapt losses for more refined training.
+        self.ft_dict_scales = {'bce': 0.0, 'iou': 1.0, 'ot': 1.0, 'ssim': 1.0}      # Scales to reduce certain losses for more refined training.
 
         # TRAINING settings - inactive
         self.epoch_st = 1
