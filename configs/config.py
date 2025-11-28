@@ -26,7 +26,7 @@ class Config:
 
         # Import sub-configs
         for sub_cfg_cls in (ConfigTask, ConfigData, ConfigModel, ConfigTrain, ConfigMisc):
-            sub_cfg = sub_cfg_cls(self)      # 把当前 Config 传进去
+            sub_cfg = sub_cfg_cls(self)
             for k, v in sub_cfg.__dict__.items():
                 setattr(self, k, v)
 
