@@ -10,7 +10,7 @@ rjob_name=rjob-peng-${task_name}
 
 rjob delete ${rjob_name} || true
 rjob submit --name=${rjob_name} --gpu=${GPU_num} --memory=$(( GPU_num * 200000)) --cpu=$(( GPU_num * 20 )) \
-    --charged-group=${group_GPU} --mount=gpfs://gpfs1/${group_filesystem}:/mnt/shared-storage-user/${group_filesystem} \
+    --charged-group=${group_GPU} --mount=gpfs://gpfs1/${group_filesystem}:/mnt/shared-storage-user/${group_filesystem}:/mnt/shared-storage-gpfs2/single-cell \
     --image=registry.h.pjlab.org.cn/ailab-ma4agi-ma4agi_gpu/zhengpeng:peng-sc-20251123182439 \
     --task-type=normal --priority=9 \
     --enable-sshd --private-machine=group --custom-resources brainpp.cn/fuse=1 \

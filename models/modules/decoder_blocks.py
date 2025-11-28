@@ -17,15 +17,26 @@ class BasicDecBlk(nn.Module):
         self.norm_in = build_norm_layer(inter_channels, config.norm)
         self.norm_out = build_norm_layer(out_channels, config.norm)
 
+        if in_channels != out_channels:
+            self.shortcut = nn.Sequential(
+                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=1, bias=False),
+                build_norm_layer(out_channels, config.norm)
+            )
+        else:
+            self.shortcut = nn.Identity()
+
     def forward(self, x):
-        x = self.conv_in(x)
-        x = self.norm_in(x)
-        x = self.act_in(x)
+        identity = self.shortcut(x)
+
+        out = self.conv_in(x)
+        out = self.norm_in(out)
+        out = self.act_in(out)
         if hasattr(self, 'dec_att'):
-            x = self.dec_att(x)
-        x = self.conv_out(x)
-        x = self.norm_out(x)
-        return x
+            out = self.dec_att(out)
+        out = self.conv_out(out)
+        out = self.norm_out(out)
+
+        return out + identity
 
 
 class ResBlk(nn.Module):
