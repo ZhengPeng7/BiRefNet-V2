@@ -4,6 +4,7 @@ import os
 class ConfigModel:
     def __init__(self, base) -> None:
         # MODEL settings
+        self.use_SGG = True
         self.ms_supervision = True
         self.out_ref = self.ms_supervision and True
         self.dec_ipt = True
