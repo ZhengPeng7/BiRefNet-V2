@@ -8,7 +8,6 @@ from configs.config import config
 from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
-from models.modules.lateral_blocks import BasicLatBlk
 from models.modules.aspp import ASPP
 from .decoder import Decoder
 from utils.model import get_model_complexity

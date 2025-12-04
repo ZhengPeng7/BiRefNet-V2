@@ -6,9 +6,15 @@ from .utils import build_norm_layer, build_act_layer
 from configs.config import config
 
 
-class SemanticallyGuidedGate(nn.Module):
+class SemanticallyGuidedGate0(nn.Module):
+    """
+    A simple implementation of Semantically Guided Gate.
+    This version uses a straightforward approach with a single 3x3 conv followed by a 1x1 conv
+    to generate the gating weights from semantic features.
+    No computation on the high-frequency features is performed before gating.
+    """
     def __init__(self, semantic_channels, high_freq_channels):
-        super(SemanticallyGuidedGate, self).__init__()
+        super(SemanticallyGuidedGate0, self).__init__()
 
         self.conv_in = nn.Conv2d(semantic_channels, high_freq_channels, kernel_size=3, padding=1, bias=False)
         self.norm_in = build_norm_layer(high_freq_channels, config.norm)
@@ -38,6 +44,86 @@ class SemanticallyGuidedGate(nn.Module):
         g = self.conv_out(g)
         gate = torch.sigmoid(g)
 
+        return x_high_freq * gate
+
+
+class SemanticallyGuidedGate1(nn.Module):
+    def __init__(self, semantic_channels, high_freq_channels):
+        """
+        SGG v1: Full-Resolution, Aggressive Channel Squeeze Gating.
+        Maintains full spatial resolution for precise detailing, while aggressively
+        compressing channel dimensions to minimize computational overhead.
+        """
+        super(SemanticallyGuidedGate1, self).__init__()
+
+        # [CORE OPTIMIZATION] Aggressive Bottleneck
+        # Compress channels to 1/4 of input, with a hard floor of 16.
+        # E.g., Input 128 -> Mid 32. This makes 3x3 convs ~16x faster.
+        mid_channels = max(16, high_freq_channels // 4)
+
+        # 1. Input Compression (Squeeze layers)
+        self.conv_sem_align = nn.Conv2d(semantic_channels, mid_channels, 1, bias=False)
+        self.conv_det_align = nn.Conv2d(high_freq_channels, mid_channels, 1, bias=False)
+
+        # 2. Dual-Path Processing (Running on low channels at full res)
+        # Path A: 1x1 Pixel Alignment
+        self.branch_1x1 = nn.Conv2d(mid_channels * 2, mid_channels, 1, bias=False)
+
+        # Path B: 3x3 Depthwise Separable (Context)
+        self.branch_3x3 = nn.Sequential(
+            nn.Conv2d(mid_channels * 2, mid_channels * 2, 3, padding=1, groups=mid_channels * 2, bias=False),
+            nn.Conv2d(mid_channels * 2, mid_channels, 1, bias=False)
+        )
+
+        # 3. Post-process Block
+        self.norm = build_norm_layer(mid_channels, config.norm)
+        self.act = build_act_layer(config.act)
+
+        # 4. Gate Reconstruction (Expand back to original channels)
+        self.conv_out = nn.Conv2d(mid_channels, high_freq_channels, kernel_size=1, bias=True)
+
+        self._init_weights()
+
+    def _init_weights(self):
+        # Initialize bias to 2.0 to start with an open gate (Identity mapping approx.)
+        nn.init.constant_(self.conv_out.bias, 2.0)
+        nn.init.normal_(self.conv_out.weight, std=0.001)
+
+        # Standard initialization for other layers
+        nn.init.kaiming_normal_(self.conv_sem_align.weight, mode='fan_out', nonlinearity='relu')
+        nn.init.kaiming_normal_(self.conv_det_align.weight, mode='fan_out', nonlinearity='relu')
+        nn.init.kaiming_normal_(self.branch_1x1.weight, mode='fan_out', nonlinearity='relu')
+        nn.init.kaiming_normal_(self.branch_3x3[0].weight, mode='fan_out', nonlinearity='relu')
+        nn.init.kaiming_normal_(self.branch_3x3[1].weight, mode='fan_out', nonlinearity='relu')
+
+    def forward(self, x_semantic, x_high_freq):
+        """
+        Args:
+            x_semantic: Low-res semantic features.
+            x_high_freq: High-res detail features (kept at full resolution).
+        """
+        # 1. Upsample Semantics to match High-Freq resolution (e.g., to 1024x1024)
+        if x_semantic.shape[-2:] != x_high_freq.shape[-2:]:
+            x_semantic = F.interpolate(x_semantic, size=x_high_freq.shape[-2:], mode='bilinear', align_corners=True)
+
+        # 2. Extract & Aggressively Compress
+        # Input C=128 -> Compressed C=32 (Full HxW)
+        feat_sem = self.conv_sem_align(x_semantic)
+        feat_det = self.conv_det_align(x_high_freq)
+
+        # 3. Dense Fusion
+        # C=64 (Full HxW)
+        x_fused = torch.cat([feat_sem, feat_det], dim=1)
+
+        # 4. Dual-Path Processing (Very fast due to low channels)
+        g = self.branch_1x1(x_fused) + self.branch_3x3(x_fused)
+        g = self.norm(g)
+        g = self.act(g)
+
+        # 5. Generate Gate (Expand C=32 -> C=128)
+        gate = torch.sigmoid(self.conv_out(g))
+
+        # 6. Modulate (Apply pixel-perfect gate to original details)
         return x_high_freq * gate
 
 
@@ -73,3 +159,13 @@ class SimpleConvs(nn.Module):
 
     def forward(self, x):
         return self.blocks(x)
+
+
+class BasicLatBlk(nn.Module):
+    def __init__(self, in_channels=64, out_channels=64, ks=1, s=1, p=0):
+        super(BasicLatBlk, self).__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, ks, s, p)
+
+    def forward(self, x):
+        x = self.conv(x)
+        return x

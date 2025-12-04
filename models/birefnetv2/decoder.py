@@ -3,10 +3,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from ..modules.decoder_blocks import BasicDecBlk, ResBlk
-from ..modules.lateral_blocks import BasicLatBlk
 from ..modules.aspp import ASPP
 from ..modules.utils import image2patches, build_norm_layer, build_act_layer
-from ..modules.layers import SimpleConvs, SemanticallyGuidedGate
+from ..modules.layers import (
+    SimpleConvs, BasicLatBlk,
+    SemanticallyGuidedGate0, SemanticallyGuidedGate1,
+)
 from configs.config import config
 
 
@@ -16,6 +18,9 @@ class Decoder(nn.Module):
         self.config = config
         DecoderBlock = eval(self.config.dec_blk)
         LateralBlock = eval(self.config.lat_blk)
+        SGG = (
+            SemanticallyGuidedGate0, SemanticallyGuidedGate1,
+        )[1]
 
         self.bbs_without_pyramid = ['vit', 'dino']
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)
@@ -51,11 +56,11 @@ class Decoder(nn.Module):
             dec_blk_in_channels = [bb_neck_out_channels[i] + ipt_blk_out_channels[max(0, i - 1)] for i in range(len(bb_neck_out_channels))]
 
             if self.config.use_SGG:
-                self.gate_5 = SemanticallyGuidedGate(semantic_channels=bb_neck_out_channels[0], high_freq_channels=ipt_blk_out_channels[0])
-                self.gate_4 = SemanticallyGuidedGate(semantic_channels=bb_neck_out_channels[1], high_freq_channels=ipt_blk_out_channels[0])
-                self.gate_3 = SemanticallyGuidedGate(semantic_channels=bb_neck_out_channels[2], high_freq_channels=ipt_blk_out_channels[1])
-                self.gate_2 = SemanticallyGuidedGate(semantic_channels=bb_neck_out_channels[3], high_freq_channels=ipt_blk_out_channels[2])
-                self.gate_1 = SemanticallyGuidedGate(semantic_channels=dec_blk_out_channels[3], high_freq_channels=ipt_blk_out_channels[3])
+                self.gate_5 = SGG(semantic_channels=bb_neck_out_channels[0], high_freq_channels=ipt_blk_out_channels[0])
+                self.gate_4 = SGG(semantic_channels=bb_neck_out_channels[1], high_freq_channels=ipt_blk_out_channels[0])
+                self.gate_3 = SGG(semantic_channels=bb_neck_out_channels[2], high_freq_channels=ipt_blk_out_channels[1])
+                self.gate_2 = SGG(semantic_channels=bb_neck_out_channels[3], high_freq_channels=ipt_blk_out_channels[2])
+                self.gate_1 = SGG(semantic_channels=dec_blk_out_channels[3], high_freq_channels=ipt_blk_out_channels[3])
         else:
             dec_blk_in_channels = [bb_neck_out_channels[i] for i in range(len(bb_neck_out_channels))]
 
