@@ -11,15 +11,13 @@ done
 echo Inference finished at $(date)
 
 # Evaluation
-log_dir=e_logs && mkdir ${log_dir}
-
 task=$(python3 -m configs.config --print_task)
 testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
 
 for testset in ${testsets}; do
-    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE' > ${log_dir}/eval_${testset}.out
+    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE'
 done
 
 echo Evaluation started at $(date)
