@@ -68,7 +68,8 @@ class Decoder(nn.Module):
         self.decoder_block3 = DecoderBlock(dec_blk_in_channels[1], dec_blk_out_channels[1])
         self.decoder_block2 = DecoderBlock(dec_blk_in_channels[2], dec_blk_out_channels[2])
         self.decoder_block1 = DecoderBlock(dec_blk_in_channels[3], dec_blk_out_channels[3])
-        self.conv_out1 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[3] + (ipt_blk_out_channels[3] if self.config.dec_ipt else 0), 1, 1, 1, 0))
+        in_ch_out = dec_blk_out_channels[3] + (ipt_blk_out_channels[3] if self.config.dec_ipt else 0)
+        self.conv_out1 = nn.Sequential(nn.Conv2d(in_ch_out, 1, 1, 1, 0))
 
         if self.config.ms_supervision:
             self.conv_ms_spvn_4 = nn.Conv2d(dec_blk_out_channels[0], 1, 1, 1, 0)
@@ -78,15 +79,15 @@ class Decoder(nn.Module):
             if self.config.out_ref:
                 _N = 16
                 self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-
                 self.gdt_convs_pred_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-
                 self.gdt_convs_attn_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
+
+                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_attn_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
+
+                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
+                self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
 
     def forward(self, features):
@@ -121,7 +122,7 @@ class Decoder(nn.Module):
             p4_gdt = self.gdt_convs_4(p4)
             if self.training:
                 # >> GT:
-                m4_dia = m4
+                m4_dia = m4.detach().sigmoid()
                 gdt_label_main_4 = gdt_gt * F.interpolate(m4_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_4)
                 # >> Pred:
@@ -129,7 +130,7 @@ class Decoder(nn.Module):
                 outs_gdt_pred.append(gdt_pred_4)
             gdt_attn_4 = self.gdt_convs_attn_4(p4_gdt).sigmoid()
             # >> Finally:
-            p4 = p4 * gdt_attn_4
+            p4 = p4 * (1 + gdt_attn_4)
         _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
         _p3 = _p4 + x3
 
@@ -145,7 +146,7 @@ class Decoder(nn.Module):
                 # >> GT:
                 # m3 --dilation--> m3_dia
                 # G_3^gt * m3_dia --> G_3^m, which is the label of gradient
-                m3_dia = m3
+                m3_dia = m3.detach().sigmoid()
                 gdt_label_main_3 = gdt_gt * F.interpolate(m3_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_3)
                 # >> Pred:
@@ -156,7 +157,7 @@ class Decoder(nn.Module):
             gdt_attn_3 = self.gdt_convs_attn_3(p3_gdt).sigmoid()
             # >> Finally:
             # p3 = p3 * A_3^G
-            p3 = p3 * gdt_attn_3
+            p3 = p3 * (1 + gdt_attn_3)
         _p3 = F.interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
         _p2 = _p3 + x2
 
@@ -165,12 +166,13 @@ class Decoder(nn.Module):
             inward_ref_3 = self.ipt_blk3(F.interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True))
             _p2 = torch.cat((_p2, self.gate_3(_p2, inward_ref_3) if self.config.use_SGG else inward_ref_3), 1)
         p2 = self.decoder_block2(_p2)
+
         m2 = self.conv_ms_spvn_2(p2) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
             p2_gdt = self.gdt_convs_2(p2)
             if self.training:
                 # >> GT:
-                m2_dia = m2
+                m2_dia = m2.detach().sigmoid()
                 gdt_label_main_2 = gdt_gt * F.interpolate(m2_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_2)
                 # >> Pred:
@@ -178,7 +180,7 @@ class Decoder(nn.Module):
                 outs_gdt_pred.append(gdt_pred_2)
             gdt_attn_2 = self.gdt_convs_attn_2(p2_gdt).sigmoid()
             # >> Finally:
-            p2 = p2 * gdt_attn_2
+            p2 = p2 * (1 + gdt_attn_2)
         _p2 = F.interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
         _p1 = _p2 + x1
 

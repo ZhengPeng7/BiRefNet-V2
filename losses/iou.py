@@ -7,17 +7,11 @@ class IoULoss(nn.Module):
         super(IoULoss, self).__init__()
 
     def forward(self, pred, target):
-        b = pred.shape[0]
-        IoU = 0.0
-        for idx_sample in range(0, b):
-            # compute the IoU of the foreground
-            Iand1 = torch.sum(target[idx_sample, :, :, :] * pred[idx_sample, :, :, :])
-            Ior1 = torch.sum(target[idx_sample, :, :, :]) + torch.sum(pred[idx_sample, :, :, :]) - Iand1
-            IoU1 = Iand1 / Ior1
-            # IoU loss is (1-IoU1)
-            IoU = IoU + (1 - IoU1)
-        # return IoU/b
-        return IoU
+        # pred, target: [B, 1, H, W]
+        inter = (pred * target).sum(dim=(1, 2, 3))
+        union = (pred + target).sum(dim=(1, 2, 3)) - inter
+        iou = (inter + 1e-6) / (union + 1e-6)
+        return 1 - iou.mean()
 
 
 class PatchIoULoss(nn.Module):

@@ -1,11 +1,11 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
-from losses.loss import PixLoss
+from losses.loss import PixLoss, CompositeLoss
 from losses.cls import ClsLoss
 from utils import AverageMeter, enable_profiling
 from configs.config import config
-
 
 
 class Trainer:
@@ -17,7 +17,7 @@ class Trainer:
         self.args = args
         self.tb_writer = tb_writer
         if config.out_ref:
-            self.criterion_gdt = nn.BCELoss()
+            self.criterion_out_ref = CompositeLoss({'mae': 1.0, 'iou': 1.0, 'bce': 1.0,})
 
         # Losses
         self.pix_loss = PixLoss()
@@ -33,14 +33,16 @@ class Trainer:
         gts = batch[1]
         class_labels = batch[2]
         self.optimizer.zero_grad()
-        scaled_preds, class_preds_lst = self.model(inputs)
+        out_ref_type = ['im_gdt', 'gt_gdt'][0]
+        scaled_preds, class_preds_lst = self.model(inputs, gts=gts if out_ref_type[:3] == 'gt_' else None, out_ref_type=out_ref_type)
         if config.out_ref:
-            (outs_gdt_pred, outs_gdt_label), scaled_preds = scaled_preds
-            for _idx, (_gdt_pred, _gdt_label) in enumerate(zip(outs_gdt_pred, outs_gdt_label)):
-                _gdt_pred = nn.functional.interpolate(_gdt_pred, size=_gdt_label.shape[2:], mode='bilinear', align_corners=True).sigmoid()
-                _gdt_label = _gdt_label.sigmoid()
-                loss_gdt = self.criterion_gdt(_gdt_pred, _gdt_label) if _idx == 0 else self.criterion_gdt(_gdt_pred, _gdt_label) + loss_gdt
-            loss_dict['gdt'] = loss_gdt.item()
+            (outs_out_ref_pred, outs_out_ref_label), scaled_preds = scaled_preds
+            loss_out_ref = sum(
+                self.criterion_out_ref(F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True).sigmoid(), gt)
+                for p, gt in zip(outs_out_ref_pred, outs_out_ref_label)
+            )
+            loss_dict['out_ref'] = loss_out_ref.item()
+
         if None in class_preds_lst:
             loss_cls = 0.
         else:
@@ -54,7 +56,7 @@ class Trainer:
         # since there may be several losses for sal, the lambdas for them (lambdas_pix) are inside the loss.py
         loss = loss_pix + loss_cls
         if config.out_ref:
-            loss = loss + loss_gdt * 1.0
+            loss = loss + loss_out_ref * 1.0
 
         self.loss_log.update(loss.item(), inputs.size(0))
         loss = loss / self.accelerator.gradient_accumulation_steps

@@ -1,9 +1,32 @@
 import os
-import cv2
-from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
+import cv2
+from PIL import Image
+import torch.nn.functional as F
 from torchvision import transforms
+
+
+def generate_gdt_gt(gts, kernel_size=3):
+    """
+    Generate Morphological Gradient (Dilation - Erosion).
+    Optimized for DIS tasks: 3x3 kernel preserves thin structures.
+    """
+    gts = gts.float()
+    pad = kernel_size // 2
+
+    # Thresholding to ensure binary mask
+    gts = (gts > 0.5).float()
+
+    # Dilation = Max Pooling
+    dilation = F.max_pool2d(gts, kernel_size=kernel_size, stride=1, padding=pad)
+
+    # Erosion = -Max Pooling(-x)
+    erosion = -F.max_pool2d(-gts, kernel_size=kernel_size, stride=1, padding=pad)
+
+    # Gradient = Dilation - Erosion
+    gdt_gt = dilation - erosion
+    return gdt_gt
 
 
 def path_to_image(path, size=(1024, 1024), color_type=['rgb', 'gray'][0]):

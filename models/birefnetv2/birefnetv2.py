@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from kornia.filters import laplacian
+import kornia
 from huggingface_hub import PyTorchModelHubMixin
 
 from configs.config import config
@@ -10,7 +10,7 @@ from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
 from models.modules.aspp import ASPP
 from .decoder import Decoder
-from utils.model import get_model_complexity
+from utils import get_model_complexity, generate_gdt_gt
 
 
 class BiRefNetv2(
@@ -86,7 +86,7 @@ class BiRefNetv2(
             )
         return (x1, x2, x3, x4), class_preds
 
-    def forward_ori(self, x):
+    def forward_ori(self, x, gts, out_ref_type):
         ########## Encoder ##########
         (x1, x2, x3, x4), class_preds = self.forward_enc(x)
         if self.config.squeeze_block:
@@ -94,14 +94,33 @@ class BiRefNetv2(
         ########## Decoder ##########
         features = [x, x1, x2, x3, x4]
         if self.training and self.decoder.config.out_ref:
-            features.append(laplacian(torch.mean(x, dim=1).unsqueeze(1), kernel_size=5))
+            out_ref = self.get_out_ref_by_type(x, gts, out_ref_type)
+            features.append(out_ref)
         scaled_preds = self.decoder(features)
         return scaled_preds, class_preds
 
-    def forward(self, x):
-        scaled_preds, class_preds = self.forward_ori(x)
+    def forward(self, x, gts=None, out_ref_type='im_gdt'):
+        scaled_preds, class_preds = self.forward_ori(x, gts, out_ref_type)
         class_preds_lst = [class_preds]
         return [scaled_preds, class_preds_lst] if self.training else scaled_preds
+
+    def get_out_ref_by_type(self, x, gts, out_ref_type):
+        if out_ref_type == 'im_gdt':
+            x_gray = kornia.color.rgb_to_grayscale(x)
+            lap = kornia.filters.laplacian(x_gray, kernel_size=5)
+            # lap = kornia.filters.sobel(x_gray)
+            lap = torch.abs(lap)
+            out_ref = torch.tanh(lap)
+        elif out_ref_type == 'gt_gdt':
+            if gts is not None:
+                out_ref = generate_gdt_gt(gts, kernel_size=3)
+            else:
+                print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
+                exit()
+        else:
+            print('Unknown out_ref_type: {:s}. Exit now!'.format(out_ref_type))
+            exit()
+        return out_ref
 
     def complexity(self, input_size=None, verbose=True):
         """Analyze model complexity (parameters and FLOPs).

@@ -13,8 +13,8 @@ class DynamicOTBoundaryLoss(nn.Module):
     def __init__(
             self,
             min_blur: float = 0.01,       # Final blur value
-            max_blur: float = 0.03,        # Initial blur value
-            max_samples: int = 4096,       # Max samples for OT computation
+            max_blur: float = 0.05,        # Initial blur value
+            max_samples: int = 2**12,       # Max samples for OT computation
             sampling_ratio: float = 0.8    # Ratio of top-k to stochastic samples
     ):
         super().__init__()

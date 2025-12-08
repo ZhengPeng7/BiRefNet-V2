@@ -11,6 +11,21 @@ from losses.cls import ClsLoss
 from configs.config import config
 
 
+loss_name_to_class = {
+    'bce': nn.BCELoss,
+    'iou': IoULoss,
+    'iou_patch': PatchIoULoss,
+    'ssim': SSIMLoss,
+    'mae': nn.L1Loss,
+    'mse': nn.MSELoss,
+    'reg': ThrReg_loss,
+    'cnt': ContourLoss,
+    'structure': StructureLoss,
+    'cls': ClsLoss,
+    'ot': (DynamicOTBoundaryLoss, DynamicOTRegionLoss, DynamicHybridOTLoss)[0],
+}
+
+
 class PixLoss(nn.Module):
     """
     Pixel loss for each map output.
@@ -22,30 +37,9 @@ class PixLoss(nn.Module):
         self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot'})
 
         self.criterions_last = {}
-        if self.lambdas_pix_last.get('bce', 0):
-            self.criterions_last['bce'] = nn.BCELoss()
-        if self.lambdas_pix_last.get('iou', 0):
-            self.criterions_last['iou'] = IoULoss()
-        if self.lambdas_pix_last.get('iou_patch', 0):
-            self.criterions_last['iou_patch'] = PatchIoULoss()
-        if self.lambdas_pix_last.get('ssim', 0):
-            self.criterions_last['ssim'] = SSIMLoss()
-        if self.lambdas_pix_last.get('mae', 0):
-            self.criterions_last['mae'] = nn.L1Loss()
-        if self.lambdas_pix_last.get('mse', 0):
-            self.criterions_last['mse'] = nn.MSELoss()
-        if self.lambdas_pix_last.get('reg', 0):
-            self.criterions_last['reg'] = ThrReg_loss()
-        if self.lambdas_pix_last.get('cnt', 0):
-            self.criterions_last['cnt'] = ContourLoss()
-        if self.lambdas_pix_last.get('structure', 0):
-            self.criterions_last['structure'] = StructureLoss()
-        if self.lambdas_pix_last.get('ot', 0):
-            self.criterions_last['ot'] = [
-                DynamicOTBoundaryLoss(min_blur=0.01, max_blur=0.05, max_samples=2**12, sampling_ratio=0.8),
-                DynamicOTRegionLoss(),
-                DynamicHybridOTLoss(),
-            ][0]
+        for loss_name in self.lambdas_pix_last.keys():
+            if self.lambdas_pix_last.get(loss_name, 0):
+                self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
 
     def step(self, current_step, total_steps):
         """
@@ -83,3 +77,26 @@ class PixLoss(nn.Module):
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
                 # print(criterion_name, _loss.item())
         return loss, loss_dict
+
+
+class CompositeLoss(nn.Module):
+    def __init__(self, loss_dict):
+        """
+        Args:
+            loss_dict: {'loss_name': (loss_module, weight)}
+        """
+        super(CompositeLoss, self).__init__()
+        self.weights = {}
+        self.losses = nn.ModuleDict()
+
+        for loss_name, weight in loss_dict.items():
+            self.losses[loss_name] = loss_name_to_class[loss_name]()
+            self.weights[loss_name] = weight
+
+    def forward(self, pred, target):
+        total_loss = 0
+        for loss_name, loss_func in self.losses.items():
+            loss_val = loss_func(pred, target)
+            total_loss += loss_val * self.weights[loss_name]
+
+        return total_loss

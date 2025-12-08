@@ -5,7 +5,7 @@ task_name=$(basename "${work_dir}")
 devices=$(seq -s, 0 $(( GPU_num - 1 )))
 group_GPU=ma4agi_gpu
 group_filesystem=ma4agi-gpu
-rjob_name=rjob-peng-${task_name}
+rjob_name=rjob-p-${task_name}
 
 
 rjob delete ${rjob_name} || true

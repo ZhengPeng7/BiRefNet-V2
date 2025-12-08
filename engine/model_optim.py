@@ -27,10 +27,8 @@ def init_models_optimizers(train_loader, args, device):
     if config.compile:
         model = torch.compile(model, mode=['default', 'reduce-overhead', 'max-autotune'][0])
     if config.precisionHigh:
-        if pytorch_version_tuple < (2, 9, 0):
-            torch.set_float32_matmul_precision('high')
-        else:
-            torch.backends.cuda.matmul.fp32_precision = "tf32"
+        torch.set_float32_matmul_precision('high')
+        # torch.backends.cuda.matmul.fp32_precision = "tf32"
 
     # Setting optimizer
     if config.optimizer == 'AdamW':
