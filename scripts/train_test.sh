@@ -1,10 +1,10 @@
 #!/bin/bash
-# Example: `setsid nohup ./train_test.sh BiRefNetv2-DIS 0,1,2,3,4,5,6,7 0 &>nohup.log &`
+# Example: `setsid nohup ./train_test.sh 0,1,2,3,4,5,6,7 BiRefNetv2-DIS 0 &>nohup.log &`
 
-method=${1:-"BiRefNetv2"}
-devices=${2:-"0"}
+devices=${1:-"0"}
+task_name=${2:-$(basename "$(pwd)")}
 
-bash scripts/train.sh ${method} ${devices}
+bash scripts/train.sh ${task_name} ${devices}
 
 devices_test=${3:-0}
 bash scripts/test.sh ${devices_test}

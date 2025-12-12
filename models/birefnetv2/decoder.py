@@ -90,6 +90,10 @@ class Decoder(nn.Module):
                 self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
 
+                self.proj_p4_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], 1, 1, 1, 0))
+                self.proj_p3_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], 1, 1, 1, 0))
+                self.proj_p2_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], 1, 1, 1, 0))
+
     def forward(self, features):
         if self.training and self.config.out_ref:
             outs_gdt_pred = []
@@ -122,8 +126,7 @@ class Decoder(nn.Module):
             p4_gdt = self.gdt_convs_4(p4)
             if self.training:
                 # >> GT:
-                m4_dia = m4.detach().sigmoid()
-                gdt_label_main_4 = gdt_gt * F.interpolate(m4_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_4 = gdt_gt * F.interpolate(self.proj_p4_to_mask(p4).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_4)
                 # >> Pred:
                 gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt)
@@ -146,8 +149,7 @@ class Decoder(nn.Module):
                 # >> GT:
                 # m3 --dilation--> m3_dia
                 # G_3^gt * m3_dia --> G_3^m, which is the label of gradient
-                m3_dia = m3.detach().sigmoid()
-                gdt_label_main_3 = gdt_gt * F.interpolate(m3_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_3 = gdt_gt * F.interpolate(self.proj_p3_to_mask(p3).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_3)
                 # >> Pred:
                 # p3 --conv--norm--> F_3^G, where F_3^G predicts the \hat{G_3} with xx
@@ -172,8 +174,7 @@ class Decoder(nn.Module):
             p2_gdt = self.gdt_convs_2(p2)
             if self.training:
                 # >> GT:
-                m2_dia = m2.detach().sigmoid()
-                gdt_label_main_2 = gdt_gt * F.interpolate(m2_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_2 = gdt_gt * F.interpolate(self.proj_p2_to_mask(p2).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_2)
                 # >> Pred:
                 gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt)

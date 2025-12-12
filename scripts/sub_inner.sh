@@ -1,11 +1,11 @@
 #!/bin/bash
-task_name=${1}
-devices=${2}
+devices=${1}
+task_name=${2}
 
-p2p=/mnt/shared-storage-user/ma4agi-gpu/zhengpeng
-source ${p2p}/scripts/append_me_to_bashrc.sh
+p2p_sc=/mnt/shared-storage-gpfs2/single-cell/zhengpeng
+source ${p2p_sc}/scripts/append_me_to_bashrc.sh
 
 conda activate cv
-./scripts/train_test.sh ${task_name} ${devices}
+./scripts/train_test.sh ${devices} ${task_name}
 
 hostname

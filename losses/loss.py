@@ -7,6 +7,8 @@ from losses.structure import StructureLoss
 from losses.cnt import ContourLoss
 from losses.reg import ThrReg_loss
 from losses.cls import ClsLoss
+from losses.dice import DiceLoss
+from losses.focal import FocalLoss
 
 from configs.config import config
 
@@ -23,6 +25,8 @@ loss_name_to_class = {
     'structure': StructureLoss,
     'cls': ClsLoss,
     'ot': (DynamicOTBoundaryLoss, DynamicOTRegionLoss, DynamicHybridOTLoss)[0],
+    'dice': DiceLoss,
+    'focal': FocalLoss,
 }
 
 
@@ -38,7 +42,7 @@ class PixLoss(nn.Module):
 
         self.criterions_last = {}
         for loss_name in self.lambdas_pix_last.keys():
-            if self.lambdas_pix_last.get(loss_name, 0):
+            if self.lambdas_pix_last.get(loss_name, 0) > 0:
                 self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
 
     def step(self, current_step, total_steps):
@@ -90,8 +94,9 @@ class CompositeLoss(nn.Module):
         self.losses = nn.ModuleDict()
 
         for loss_name, weight in loss_dict.items():
-            self.losses[loss_name] = loss_name_to_class[loss_name]()
-            self.weights[loss_name] = weight
+            if weight > 0:
+                self.losses[loss_name] = loss_name_to_class[loss_name]()
+                self.weights[loss_name] = weight
 
     def forward(self, pred, target):
         total_loss = 0

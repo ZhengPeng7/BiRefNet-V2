@@ -86,7 +86,7 @@ class DynamicOTBoundaryLoss(nn.Module):
 
         # DIS Optimization: 0.5/0.5 Balance
         boundary_sobel = kornia.filters.sobel(masks_f)
-        boundary_laplacian = torch.abs(kornia.filters.laplacian(masks_f, kernel_size=3))
+        boundary_laplacian = torch.abs(kornia.filters.laplacian(masks_f, kernel_size=5))
         boundary_probs = 0.5 * boundary_sobel + 0.5 * boundary_laplacian
 
         weights = boundary_probs.view(B, -1)

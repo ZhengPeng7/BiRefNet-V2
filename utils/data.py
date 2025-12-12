@@ -3,28 +3,58 @@ from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
 import cv2
 from PIL import Image
+import kornia
+import torch
 import torch.nn.functional as F
 from torchvision import transforms
 
 
-def generate_gdt_gt(gts, kernel_size=3):
+def generate_image_edge(x, kernel_size=5):
+    """Extract edge map from input image using multiple operators.
+
+    Args:
+        x: Input image tensor (B, 3, H, W)
+        kernel_size: Kernel size for Laplacian filter (should be odd, default 7 for 1024x1024)
+    """
+    x_gray = kornia.color.rgb_to_grayscale(x)
+    lap = torch.abs(kornia.filters.laplacian(x_gray, kernel_size=kernel_size))
+    sob = torch.abs(kornia.filters.sobel(x_gray))
+    edge = torch.maximum(lap, sob)
+    return torch.tanh(edge)
+
+
+def generate_gt_edge(gts, kernel_size=5):
+    """Extract boundary from ground truth mask.
+
+    Args:
+        gts: Ground truth mask tensor (B, 1, H, W)
+        kernel_size: Kernel size for morphological operations (default 7 for 1024x1024)
+    """
+    if gts is None:
+        return None
+    dilated = F.max_pool2d(gts, kernel_size, stride=1, padding=kernel_size // 2)
+    eroded = -F.max_pool2d(-gts, kernel_size, stride=1, padding=kernel_size // 2)
+    boundary = dilated - eroded
+    return boundary
+
+
+def generate_gdt_gt(gts, kernel_size=5):
     """
     Generate Morphological Gradient (Dilation - Erosion).
-    Optimized for DIS tasks: 3x3 kernel preserves thin structures.
+
+    Args:
+        gts: Ground truth mask tensor (B, 1, H, W)
+        kernel_size: Kernel size for morphological operations
+                     Recommended: 3 for 256x256, 5 for 512x512, 7 for 1024x1024
     """
     gts = gts.float()
     pad = kernel_size // 2
 
-    # Thresholding to ensure binary mask
     gts = (gts > 0.5).float()
 
-    # Dilation = Max Pooling
     dilation = F.max_pool2d(gts, kernel_size=kernel_size, stride=1, padding=pad)
-
-    # Erosion = -Max Pooling(-x)
     erosion = -F.max_pool2d(-gts, kernel_size=kernel_size, stride=1, padding=pad)
 
-    # Gradient = Dilation - Erosion
     gdt_gt = dilation - erosion
     return gdt_gt
 

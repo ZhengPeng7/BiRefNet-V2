@@ -86,7 +86,7 @@ class BiRefNetv2(
             )
         return (x1, x2, x3, x4), class_preds
 
-    def forward_ori(self, x, gts, out_ref_type):
+    def forward(self, x, gts=None, out_ref_type='im_gdt'):
         ########## Encoder ##########
         (x1, x2, x3, x4), class_preds = self.forward_enc(x)
         if self.config.squeeze_block:
@@ -94,17 +94,12 @@ class BiRefNetv2(
         ########## Decoder ##########
         features = [x, x1, x2, x3, x4]
         if self.training and self.decoder.config.out_ref:
-            out_ref = self.get_out_ref_by_type(x, gts, out_ref_type)
+            out_ref = self._get_out_ref_by_type(x, gts, out_ref_type)
             features.append(out_ref)
         scaled_preds = self.decoder(features)
-        return scaled_preds, class_preds
+        return [scaled_preds, [class_preds]] if self.training else scaled_preds
 
-    def forward(self, x, gts=None, out_ref_type='im_gdt'):
-        scaled_preds, class_preds = self.forward_ori(x, gts, out_ref_type)
-        class_preds_lst = [class_preds]
-        return [scaled_preds, class_preds_lst] if self.training else scaled_preds
-
-    def get_out_ref_by_type(self, x, gts, out_ref_type):
+    def _get_out_ref_by_type(self, x, gts, out_ref_type):
         if out_ref_type == 'im_lap':
             x_gray = kornia.color.rgb_to_grayscale(x)
             lap = kornia.filters.laplacian(x_gray, kernel_size=5)
@@ -117,7 +112,7 @@ class BiRefNetv2(
             out_ref = torch.tanh(lap)
         elif out_ref_type == 'gt_mpl':
             if gts is not None:
-                gdt_gt = generate_gdt_gt(gts, kernel_size=3)
+                gdt_gt = generate_gdt_gt(gts, kernel_size=5)
                 out_ref = torch.tanh(gdt_gt)
             else:
                 print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
