@@ -10,7 +10,7 @@ from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import BasicDecBlk, ResBlk
 from models.modules.aspp import ASPP
 from .decoder import Decoder
-from utils import get_model_complexity, generate_gdt_gt
+from utils import get_model_complexity, get_model_speed, generate_gt_gdt
 
 
 class BiRefNetv2(
@@ -112,8 +112,7 @@ class BiRefNetv2(
             out_ref = torch.tanh(lap)
         elif out_ref_type == 'gt_mpl':
             if gts is not None:
-                gdt_gt = generate_gdt_gt(gts, kernel_size=5)
-                out_ref = torch.tanh(gdt_gt)
+                out_ref = generate_gt_gdt(gts, kernel_size=5)
             else:
                 print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
                 exit()
@@ -151,3 +150,18 @@ class BiRefNetv2(
         if input_size is None:
             input_size = (1, 3, self.config.size[0], self.config.size[1])
         return get_model_complexity(self, input_size, verbose)
+
+    def speed(self, input_size=None, warmup_runs=10, test_runs=100, verbose=True):
+        """Analyze model complexity (parameters and FLOPs).
+
+        Args:
+            input_size: Input tensor size (B, C, H, W), default uses config.size
+            verbose: Whether to print detailed information
+
+        Returns:
+            dict: Complexity statistics
+        """
+        if input_size is None:
+            input_size = (1, 3, self.config.size[0], self.config.size[1])
+        return get_model_speed(self, input_size, warmup_runs, test_runs, verbose)
+

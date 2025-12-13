@@ -1,3 +1,4 @@
+import time
 import torch
 import torch.nn as nn
 
@@ -145,3 +146,90 @@ def get_model_complexity(model, input_size=(1, 3, 1024, 1024), verbose=True):
         print("="*60 + "\n")
 
     return results
+
+
+def get_model_speed(self, input_size=None, warmup_runs=10, test_runs=100, verbose=True):
+    """Measure model inference speed.
+
+    Args:
+        input_size: Input tensor size (B, C, H, W), default uses config.size
+        warmup_runs: Number of warmup iterations to stabilize GPU
+        test_runs: Number of test iterations for averaging
+        verbose: Whether to print detailed information
+
+    Returns:
+        dict: Speed statistics including FPS, latency, etc.
+    """
+
+    device = next(self.parameters()).device
+    input_tensor = torch.randn(input_size).to(device)
+
+    # Set model to eval mode
+    was_training = self.training
+    self.eval()
+
+    # Warmup runs
+    if verbose:
+        print(f"Running {warmup_runs} warmup iterations...")
+    with torch.no_grad():
+        for _ in range(warmup_runs):
+            _ = self(input_tensor)
+
+    # Synchronize CUDA if using GPU
+    if device.type == 'cuda':
+        torch.cuda.synchronize()
+
+    # Benchmark runs
+    if verbose:
+        print(f"Running {test_runs} test iterations...")
+
+    times = []
+    with torch.no_grad():
+        for _ in range(test_runs):
+            start_time = time.time()
+            _ = self(input_tensor)
+            if device.type == 'cuda':
+                torch.cuda.synchronize()
+            end_time = time.time()
+            times.append(end_time - start_time)
+
+    # Restore training mode
+    if was_training:
+        self.train()
+
+    # Calculate statistics
+    times = torch.tensor(times)
+    mean_time = times.mean().item()
+    std_time = times.std().item()
+    min_time = times.min().item()
+    max_time = times.max().item()
+    fps = 1.0 / mean_time
+
+    stats = {
+        'mean_latency_ms': mean_time * 1000,
+        'std_latency_ms': std_time * 1000,
+        'min_latency_ms': min_time * 1000,
+        'max_latency_ms': max_time * 1000,
+        'fps': fps,
+        'device': str(device),
+        'input_size': input_size,
+        'warmup_runs': warmup_runs,
+        'test_runs': test_runs,
+    }
+
+    if verbose:
+        print("\n" + "="*60)
+        print("Inference Speed Benchmark")
+        print("="*60)
+        print(f"Device:              {stats['device']}")
+        print(f"Input size:          {input_size}")
+        print(f"Warmup runs:         {warmup_runs}")
+        print(f"Test runs:           {test_runs}")
+        print("-"*60)
+        print(f"Mean latency:        {stats['mean_latency_ms']:.2f} ± {stats['std_latency_ms']:.2f} ms")
+        print(f"Min latency:         {stats['min_latency_ms']:.2f} ms")
+        print(f"Max latency:         {stats['max_latency_ms']:.2f} ms")
+        print(f"Throughput (FPS):    {stats['fps']:.2f}")
+        print("="*60 + "\n")
+
+    return stats

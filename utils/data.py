@@ -38,7 +38,7 @@ def generate_gt_edge(gts, kernel_size=5):
     return boundary
 
 
-def generate_gdt_gt(gts, kernel_size=5):
+def generate_gt_gdt(gts, kernel_size=5):
     """
     Generate Morphological Gradient (Dilation - Erosion).
 

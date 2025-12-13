@@ -90,17 +90,16 @@ class Decoder(nn.Module):
                 self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
                 self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
 
-                self.proj_p4_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], 1, 1, 1, 0))
-                self.proj_p3_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], 1, 1, 1, 0))
-                self.proj_p2_to_mask = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], 1, 1, 1, 0))
 
     def forward(self, features):
         if self.training and self.config.out_ref:
             outs_gdt_pred = []
             outs_gdt_label = []
-            x, x1, x2, x3, x4, gdt_gt = features
+            x, x1, x2, x3, x4, out_ref = features
         else:
             x, x1, x2, x3, x4 = features
+            out_ref = None
+
         size_x1_to_x4_template = [(x.shape[2] // (2 ** i), x.shape[3] // (2 ** i)) for i in (2, 3, 4, 5)]
         if self.use_pyramid_neck:
             x1 = F.interpolate(x1, size=size_x1_to_x4_template[0], mode='bilinear', align_corners=True)
@@ -125,14 +124,14 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p4_gdt = self.gdt_convs_4(p4)
             if self.training:
-                # >> GT:
-                gdt_label_main_4 = gdt_gt * F.interpolate(self.proj_p4_to_mask(p4).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_4 = F.interpolate(out_ref, size=p4.shape[2:], mode='nearest')
                 outs_gdt_label.append(gdt_label_main_4)
-                # >> Pred:
+
                 gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt)
+                gdt_pred_4 = torch.clamp(gdt_pred_4, min=-10, max=10).float().sigmoid()
                 outs_gdt_pred.append(gdt_pred_4)
+
             gdt_attn_4 = self.gdt_convs_attn_4(p4_gdt).sigmoid()
-            # >> Finally:
             p4 = p4 * (1 + gdt_attn_4)
         _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
         _p3 = _p4 + x3
@@ -143,23 +142,20 @@ class Decoder(nn.Module):
             _p3 = torch.cat((_p3, self.gate_4(_p3, inward_ref_4) if self.config.use_SGG else inward_ref_4), 1)
         p3 = self.decoder_block3(_p3)
         m3 = self.conv_ms_spvn_3(p3) if self.config.ms_supervision and self.training else None
+
         if self.config.out_ref:
             p3_gdt = self.gdt_convs_3(p3)
             if self.training:
-                # >> GT:
-                # m3 --dilation--> m3_dia
-                # G_3^gt * m3_dia --> G_3^m, which is the label of gradient
-                gdt_label_main_3 = gdt_gt * F.interpolate(self.proj_p3_to_mask(p3).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_3 = F.interpolate(out_ref, size=p3.shape[2:], mode='nearest')
                 outs_gdt_label.append(gdt_label_main_3)
-                # >> Pred:
-                # p3 --conv--norm--> F_3^G, where F_3^G predicts the \hat{G_3} with xx
-                # F_3^G --sigmoid--> A_3^G
+
                 gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt)
+                gdt_pred_3 = torch.clamp(gdt_pred_3, min=-10, max=10).float().sigmoid()
                 outs_gdt_pred.append(gdt_pred_3)
+
             gdt_attn_3 = self.gdt_convs_attn_3(p3_gdt).sigmoid()
-            # >> Finally:
-            # p3 = p3 * A_3^G
             p3 = p3 * (1 + gdt_attn_3)
+
         _p3 = F.interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
         _p2 = _p3 + x2
 
@@ -168,20 +164,21 @@ class Decoder(nn.Module):
             inward_ref_3 = self.ipt_blk3(F.interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True))
             _p2 = torch.cat((_p2, self.gate_3(_p2, inward_ref_3) if self.config.use_SGG else inward_ref_3), 1)
         p2 = self.decoder_block2(_p2)
-
         m2 = self.conv_ms_spvn_2(p2) if self.config.ms_supervision and self.training else None
+
         if self.config.out_ref:
             p2_gdt = self.gdt_convs_2(p2)
             if self.training:
-                # >> GT:
-                gdt_label_main_2 = gdt_gt * F.interpolate(self.proj_p2_to_mask(p2).sigmoid(), size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_2 = F.interpolate(out_ref, size=p2.shape[2:], mode='nearest')
                 outs_gdt_label.append(gdt_label_main_2)
-                # >> Pred:
+
                 gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt)
+                gdt_pred_2 = torch.clamp(gdt_pred_2, min=-10, max=10).float().sigmoid()
                 outs_gdt_pred.append(gdt_pred_2)
+
             gdt_attn_2 = self.gdt_convs_attn_2(p2_gdt).sigmoid()
-            # >> Finally:
             p2 = p2 * (1 + gdt_attn_2)
+
         _p2 = F.interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
         _p1 = _p2 + x1
 

@@ -17,7 +17,7 @@ class Trainer:
         self.args = args
         self.tb_writer = tb_writer
         if config.out_ref:
-            self.criterion_out_ref = CompositeLoss({'mae': 0.0, 'iou': 0.0, 'bce': 0.5, 'dice': 1.0})
+            self.criterion_out_ref = CompositeLoss({'mae': 0.0, 'iou': 0.0, 'bce': 1.0, 'dice': 0.0, 'focal': 0.0,})
 
         # Losses
         self.pix_loss = PixLoss()
@@ -35,12 +35,12 @@ class Trainer:
         self.optimizer.zero_grad()
         scaled_preds, class_preds_lst = self.model(inputs, gts=gts if config.out_ref_type[:3] == 'gt_' else None, out_ref_type=config.out_ref_type)
         if config.out_ref:
-            (outs_out_ref_pred, outs_out_ref_label), scaled_preds = scaled_preds
+            (outs_out_ref_preds, outs_out_ref_labels), scaled_preds = scaled_preds
             loss_out_ref = sum(
                 self.criterion_out_ref(
-                    p if p.shape[-2:] == gt.shape[-2:] else F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True).sigmoid(),
+                    p if p.shape[-2:] == gt.shape[-2:] else F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True),
                     gt
-                ) for p, gt in zip(outs_out_ref_pred, outs_out_ref_label)
+                ) for p, gt in zip(outs_out_ref_preds, outs_out_ref_labels)
             )
             loss_dict['out_ref'] = loss_out_ref.item()
 
