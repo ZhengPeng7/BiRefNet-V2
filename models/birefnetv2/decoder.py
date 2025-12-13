@@ -80,15 +80,15 @@ class Decoder(nn.Module):
                 _N = 16
                 self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
                 self.gdt_convs_pred_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
+                self.gdt_convs_attn_4 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[0], 1, 1, 0))
 
                 self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
                 self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
+                self.gdt_convs_attn_3 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[1], 1, 1, 0))
 
                 self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
                 self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
+                self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[2], 1, 1, 0))
 
 
     def forward(self, features):
@@ -121,18 +121,17 @@ class Decoder(nn.Module):
             x4 = torch.cat((x4, self.gate_5(x4, inward_ref_5) if self.config.use_SGG else inward_ref_5), 1)
         p4 = self.decoder_block4(x4)
         m4 = self.conv_ms_spvn_4(p4) if self.config.ms_supervision and self.training else None
+
         if self.config.out_ref:
             p4_gdt = self.gdt_convs_4(p4)
             if self.training:
-                gdt_label_main_4 = F.interpolate(out_ref, size=p4.shape[2:], mode='nearest')
+                gdt_label_main_4 = out_ref * F.interpolate(m4, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_4)
-
-                gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt)
-                gdt_pred_4 = torch.clamp(gdt_pred_4, min=-10, max=10).float().sigmoid()
+                gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_4)
-
             gdt_attn_4 = self.gdt_convs_attn_4(p4_gdt).sigmoid()
             p4 = p4 * (1 + gdt_attn_4)
+
         _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
         _p3 = _p4 + x3
 
@@ -146,13 +145,10 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p3_gdt = self.gdt_convs_3(p3)
             if self.training:
-                gdt_label_main_3 = F.interpolate(out_ref, size=p3.shape[2:], mode='nearest')
+                gdt_label_main_3 = out_ref * F.interpolate(m3, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_3)
-
-                gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt)
-                gdt_pred_3 = torch.clamp(gdt_pred_3, min=-10, max=10).float().sigmoid()
+                gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_3)
-
             gdt_attn_3 = self.gdt_convs_attn_3(p3_gdt).sigmoid()
             p3 = p3 * (1 + gdt_attn_3)
 
@@ -169,13 +165,10 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p2_gdt = self.gdt_convs_2(p2)
             if self.training:
-                gdt_label_main_2 = F.interpolate(out_ref, size=p2.shape[2:], mode='nearest')
+                gdt_label_main_2 = out_ref * F.interpolate(m2, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_2)
-
-                gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt)
-                gdt_pred_2 = torch.clamp(gdt_pred_2, min=-10, max=10).float().sigmoid()
+                gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_2)
-
             gdt_attn_2 = self.gdt_convs_attn_2(p2_gdt).sigmoid()
             p2 = p2 * (1 + gdt_attn_2)
 
