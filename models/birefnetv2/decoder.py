@@ -125,7 +125,7 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p4_gdt = self.gdt_convs_4(p4)
             if self.training:
-                gdt_label_main_4 = out_ref * F.interpolate(m4, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_4 = out_ref * F.interpolate(m4, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
                 outs_gdt_label.append(gdt_label_main_4)
                 gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_4)
@@ -145,7 +145,7 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p3_gdt = self.gdt_convs_3(p3)
             if self.training:
-                gdt_label_main_3 = out_ref * F.interpolate(m3, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_3 = out_ref * F.interpolate(m3, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
                 outs_gdt_label.append(gdt_label_main_3)
                 gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_3)
@@ -165,7 +165,7 @@ class Decoder(nn.Module):
         if self.config.out_ref:
             p2_gdt = self.gdt_convs_2(p2)
             if self.training:
-                gdt_label_main_2 = out_ref * F.interpolate(m2, size=out_ref.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_2 = out_ref * F.interpolate(m2, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
                 outs_gdt_label.append(gdt_label_main_2)
                 gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt).sigmoid()
                 outs_gdt_pred.append(gdt_pred_2)
