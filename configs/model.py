@@ -7,7 +7,7 @@ class ConfigModel:
         self.use_SGG = True
         self.ms_supervision = True
         self.out_ref = self.ms_supervision and True
-        self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][2] if self.out_ref else None
+        self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][3] if self.out_ref else None
         self.dec_ipt = True
         self.dec_ipt_split = True and self.dec_ipt
         self.cxt_num = [0, 3][1]    # multi-scale skip connections from encoder
