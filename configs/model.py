@@ -10,8 +10,10 @@ class ConfigModel:
         self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][3] if self.out_ref else None
         self.dec_ipt = True
         self.dec_ipt_split = True and self.dec_ipt
-        self.cxt_num = [0, 3][1]    # multi-scale skip connections from encoder
-        self.mul_scl_ipt = ['', 'add', 'cat'][2]
+        # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
+        self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
+        self.mul_scl_ipt = ['', 'add', 'cat'][0]
+
         self.dec_att = ['', 'ASPP'][1]
         self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
         self.dec_blk = ['BasicDecBlk', 'ResBlk'][0]
@@ -46,7 +48,7 @@ class ConfigModel:
         }[self.bb]
         if self.mul_scl_ipt == 'cat':
             self.lateral_channels_in_collection = [channel * 2 for channel in self.lateral_channels_in_collection]
-        self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []
+        self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []    # context features from encoder
 
         # MODEL settings - inactive
         self.lat_blk = ['BasicLatBlk'][0]

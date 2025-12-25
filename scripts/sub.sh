@@ -11,10 +11,10 @@ rjob_name=rjob-p-${task_name}
 rjob delete ${rjob_name} || true
 rjob submit --name=${rjob_name} --gpu=${GPU_num} --memory=$(( GPU_num * 230000)) --cpu=$(( GPU_num * 21 )) \
     --charged-group=${group_GPU} --task-type=normal \
-    --priority=9 --backoff_limit 5 --restart-policy=restartjobonfailure \
+    --priority=9 --backoff_limit 5 \
     --mount=gpfs://gpfs1/ma4agi-gpu:/mnt/shared-storage-user/ma4agi-gpu \
     --mount=gpfs://gpfs2/single-cell:/mnt/shared-storage-gpfs2/single-cell \
-    --image=registry.h.pjlab.org.cn/ailab-ma4agi-ma4agi_gpu/zhengpeng:peng-dev-20251212094514 \
+    --image=registry.h.pjlab.org.cn/ailab-ma4agismall-ma4agismall_cpu/peng-dev:peng-dev-20251212094514 \
     --enable-sshd --private-machine=group --custom-resources brainpp.cn/fuse=1 \
     --host-network=true --auto-restart=always --gang-start=true -e DISTRIBUTED_JOB=true \
     -- bash -exc "
