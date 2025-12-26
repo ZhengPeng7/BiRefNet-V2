@@ -44,7 +44,7 @@ def do_eval(args):
             records = [f"{data_name[:10]:^10}", f"{model_name[:30]:^30}"] + scores
             tb.add_row(records)
             os.makedirs(args.save_dir, exist_ok=True)
-            with open(os.path.join(args.save_dir, '{}_eval.txt'.format(data_name)), 'w+') as file_to_write:
+            with open(os.path.join(args.save_dir, '{}_eval.log'.format(data_name)), 'w+') as file_to_write:
                 file_to_write.write(str(tb)+'\n')
         print(tb)
 

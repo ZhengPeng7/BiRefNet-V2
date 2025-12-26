@@ -102,6 +102,24 @@ class MyData(data.Dataset):
                     self.labels_loaded.append(_label)
                     self.class_labels_loaded.append(_cls)
 
+        self._num_samples = len(self.image_paths)
+
+    def _sample_bg_pil(self, avoid_index: int, size_wh):
+        if self._num_samples <= 1:
+            j = avoid_index
+        else:
+            j = random.randrange(self._num_samples)
+            if j == avoid_index:
+                j = (j + random.randrange(1, self._num_samples)) % self._num_samples
+        if self.load_all:
+            bg = self.images_loaded[j]
+        else:
+            bg = path_to_image(self.image_paths[j], size=None, color_type='rgb')
+        bg = bg.convert('RGB')
+        if bg.size != size_wh:
+            bg = bg.resize(size_wh, resample=Image.BILINEAR)
+        return bg
+
     def __getitem__(self, index):
         if self.load_all:
             image = self.images_loaded[index]
@@ -114,6 +132,16 @@ class MyData(data.Dataset):
 
         # loading image and label
         if self.is_train:
+            if (not config.background_color_synthesis) and getattr(config, 'data_aug_bg_replace_prob', 0) and random.random() < config.data_aug_bg_replace_prob:
+                bg = self._sample_bg_pil(index, image.size)
+                fg = np.array(image.convert('RGB'), dtype=np.float32)
+                bg_np = np.array(bg, dtype=np.float32)
+                m = np.array(label.convert('L'), dtype=np.float32) / 255.0
+                m = cv2.GaussianBlur(m, (0, 0), sigmaX=1.0)
+                m = m[..., None]
+                comp = fg * m + bg_np * (1.0 - m)
+                image = Image.fromarray(comp.clip(0, 255).astype(np.uint8))
+
             if config.background_color_synthesis:
                 image.putalpha(label)
                 array_image = np.array(image)

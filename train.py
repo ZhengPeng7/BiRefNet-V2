@@ -30,7 +30,7 @@ def main():
     accelerator = get_accelerator(mixed_precision=config.mixed_precision)
     device = accelerator.local_process_index
     os.makedirs(args.ckpt_dir, exist_ok=True)
-    args.logger = Logger(os.path.join(args.ckpt_dir, "log.txt"), accelerator=accelerator)
+    args.logger = Logger(os.path.join(args.ckpt_dir, "training.log"), accelerator=accelerator)
     if config.rand_seed is not None:
         set_seed(config.rand_seed + device)
 

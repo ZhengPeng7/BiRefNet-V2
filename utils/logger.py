@@ -5,7 +5,7 @@ from functools import wraps
 
 
 class Logger:
-    def __init__(self, path="log.txt", accelerator=None):
+    def __init__(self, path="training.log", accelerator=None):
         self.logger = logging.getLogger('BiRefNetv2')
         self.stdout_handler = logging.StreamHandler()
         self.stdout_handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
