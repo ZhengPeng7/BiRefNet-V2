@@ -8,6 +8,7 @@ scikit-image
 kornia
 einops
 geomloss
+lion_pytorch
 
 tqdm
 prettytable

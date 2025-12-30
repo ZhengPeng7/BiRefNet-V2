@@ -5,6 +5,7 @@ resolutions=${3:-"config.size"}
 # Inference
 # resolutions="1024x1024 None"
 for resolution in ${resolutions}; do
+    echo "Inferencing in resolution: ${resolution}."
     CUDA_VISIBLE_DEVICES=${devices} python inference.py --pred_root ${pred_root} --resolution ${resolution}
 done
 
