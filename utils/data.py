@@ -1,8 +1,9 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
-import cv2
 from PIL import Image
+import numpy as np
+import cv2
 import kornia
 import torch
 import torch.nn.functional as F
@@ -136,3 +137,41 @@ def load_images_parallel(gt_paths, pred_paths, num_workers, verbose):
     # Remove None results
     valid_results = [r for r in results if r is not None]
     return valid_results
+
+
+def rgba2rgb(img):
+    """
+    Convert RGBA image to RGB with white background.
+    Supports both PIL.Image and numpy.ndarray.
+    """
+
+    # 1. Handle PIL Image
+    if isinstance(img, Image.Image):
+        img = img.convert("RGBA")
+        bg = Image.new("RGBA", img.size, (255, 255, 255))
+        return Image.alpha_composite(bg, img).convert("RGB")
+
+    # 2. Handle Numpy Array (OpenCV)
+    elif isinstance(img, np.ndarray):
+        # Grayscale to RGB
+        if img.ndim == 2:
+            return np.stack([img] * 3, axis=-1)
+
+        # Already 3 channels
+        if img.shape[2] == 3:
+            return img
+
+        # RGBA to RGB (blending with white)
+        elif img.shape[2] == 4:
+            # Normalize alpha to 0-1 and keep shape (H, W, 1)
+            alpha = img[..., 3:4].astype(float) / 255.0
+            foreground = img[..., :3].astype(float)
+            background = 255.0
+
+            # Blend formula: source * alpha + bg * (1 - alpha)
+            out = foreground * alpha + background * (1.0 - alpha)
+
+            return out.clip(0, 255).astype(np.uint8)
+
+    else:
+        raise TypeError(f"Unsupported type: {type(img)}")

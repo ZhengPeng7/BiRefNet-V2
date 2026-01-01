@@ -100,8 +100,11 @@ class CompositeLoss(nn.Module):
 
     def forward(self, pred, target):
         total_loss = 0
+        loss_dict = {}
         for loss_name, loss_func in self.losses.items():
             loss_val = loss_func(pred, target)
-            total_loss += loss_val * self.weights[loss_name]
+            weighted_loss = loss_val * self.weights[loss_name]
+            total_loss += weighted_loss
+            loss_dict[loss_name] = weighted_loss.item()
 
-        return total_loss
+        return total_loss, loss_dict

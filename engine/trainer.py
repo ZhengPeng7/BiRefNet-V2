@@ -36,13 +36,17 @@ class Trainer:
         scaled_preds, class_preds_lst = self.model(inputs, gts=gts if config.out_ref_type[:3] == 'gt_' else None, out_ref_type=config.out_ref_type)
         if config.out_ref:
             (outs_out_ref_preds, outs_out_ref_labels), scaled_preds = scaled_preds
-            loss_out_ref = sum(
-                self.criterion_out_ref(
-                    p if p.shape[-2:] == gt.shape[-2:] else F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True),
-                    gt
-                ) for p, gt in zip(outs_out_ref_preds, outs_out_ref_labels)
-            )
+            loss_out_ref = 0
+            loss_out_ref_dict = {}
+            for p, gt in zip(outs_out_ref_preds, outs_out_ref_labels):
+                if p.shape[-2:] != gt.shape[-2:]:
+                    p = F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True)
+                _loss, _dict = self.criterion_out_ref(p, gt)
+                loss_out_ref += _loss
+                for k, v in _dict.items():
+                    loss_out_ref_dict[k] = loss_out_ref_dict.get(k, 0.) + v
             loss_dict['out_ref'] = loss_out_ref.item()
+            self._out_ref_sub_losses = loss_out_ref_dict
 
         if None in class_preds_lst:
             loss_cls = 0.
@@ -78,8 +82,6 @@ class Trainer:
             # Logger
             if self.accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], current_step)
-                # if self.pix_loss.criterions_last.get('ot', 0):
-                #     self.tb_writer.add_scalar('Hyper-Params/ot_blur', self.pix_loss.criterions_last['ot'].current_blur, current_step)
             self.lr_scheduler.step()
 
             if (epoch < 2 and batch_idx < 100 and batch_idx % 20 == 0) or batch_idx % max(100, len(self.train_loader) / 100 // 100 * 100) == 0:
@@ -89,6 +91,9 @@ class Trainer:
                     info_loss += f' {loss_name}: {loss_value:.4g} |'
                     if self.accelerator.is_main_process and self.tb_writer:
                         self.tb_writer.add_scalar(f'Loss/{loss_name}', loss_value, current_step)
+                if self.accelerator.is_main_process and self.tb_writer and hasattr(self, '_out_ref_sub_losses'):
+                    for sub_name, sub_value in self._out_ref_sub_losses.items():
+                        self.tb_writer.add_scalar(f'OutRef/{sub_name}', sub_value, current_step)
                 self.args.logger.info(' '.join((info_progress, info_loss)))
         info_loss = f'@==Final== Epoch[{epoch}/{self.args.epochs}]  Training Loss: {self.loss_log.avg:.5g}  '
         self.args.logger.info(info_loss)
