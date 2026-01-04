@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..modules.decoder_blocks import BasicDecBlk, ResBlk
+from ..modules.decoder_blocks import BasicDecBlk, ResBlk, BasicDecBlkEdgeAware
 from ..modules.aspp import ASPP
 from ..modules.utils import image2patches, build_norm_layer, build_act_layer
 from ..modules.layers import (
@@ -10,6 +10,69 @@ from ..modules.layers import (
     SemanticallyGuidedGate0, SemanticallyGuidedGate1,
 )
 from configs.config import config
+
+
+class InwardReferenceModule(nn.Module):
+    """Inward Reference Module: processes input patches/features with optional gating"""
+    def __init__(self, ipt_blk, gate=None, use_gate=False):
+        super(InwardReferenceModule, self).__init__()
+        self.ipt_blk = ipt_blk
+        self.gate = gate
+        self.use_gate = use_gate
+
+    def forward(self, patches_or_features, target_size, semantic_features=None):
+        """
+        Args:
+            patches_or_features: input patches or features
+            target_size: target spatial size for interpolation
+            semantic_features: semantic features for gating (required if use_gate=True)
+        """
+        inward_ref = self.ipt_blk(F.interpolate(patches_or_features, size=target_size, mode='bilinear', align_corners=True))
+        if self.use_gate and self.gate is not None:
+            assert semantic_features is not None, "semantic_features required when using gate"
+            inward_ref = self.gate(semantic_features, inward_ref)
+        return inward_ref
+
+
+class OutwardReferenceModule(nn.Module):
+    def __init__(self, in_channels, hidden_channels, norm, act, boundary_aware=True):
+        super().__init__()
+        self.gdt_convs = nn.Sequential(
+            nn.Conv2d(in_channels, hidden_channels, 3, 1, 1, bias=False),
+            build_norm_layer(hidden_channels, norm),
+            build_act_layer(act)
+        )
+        self.boundary_aware = boundary_aware
+        if self.boundary_aware:
+            self.boundary_conv = nn.Sequential(
+                nn.Conv2d(in_channels, hidden_channels // 2, 3, 1, 1, bias=False),
+                build_norm_layer(hidden_channels // 2, norm),
+                build_act_layer(act),
+                nn.Conv2d(hidden_channels // 2, hidden_channels // 2, 3, 1, 1, groups=hidden_channels // 2),
+                build_norm_layer(hidden_channels // 2, norm)
+            )
+            self.fusion = nn.Conv2d(hidden_channels + hidden_channels // 2, hidden_channels, 1)
+        self.gdt_convs_pred = nn.Sequential(nn.Conv2d(hidden_channels, 1, 1, 1, 0))
+        self.gdt_convs_attn = nn.Sequential(nn.Conv2d(hidden_channels, in_channels, 1, 1, 0))
+
+    def forward(self, features, supervision_map=None, out_ref=None, training=False):
+        gdt_features = self.gdt_convs(features)
+        if self.boundary_aware:
+            boundary_features = self.boundary_conv(features)
+            enhanced_features = self.fusion(torch.cat([gdt_features, boundary_features], dim=1))
+            features_for_pred = enhanced_features
+        else:
+            features_for_pred = gdt_features
+        gdt_pred = None
+        gdt_label = None
+        if training and supervision_map is not None and out_ref is not None:
+            gdt_label = out_ref * F.interpolate(supervision_map, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
+            gdt_pred = self.gdt_convs_pred(features_for_pred).sigmoid()
+
+        gdt_attn = self.gdt_convs_attn(features_for_pred).sigmoid()
+        refined_features = features * (1 + gdt_attn)
+
+        return refined_features, gdt_pred, gdt_label
 
 
 class Decoder(nn.Module):
@@ -24,13 +87,16 @@ class Decoder(nn.Module):
 
         self.bbs_without_pyramid = ['vit', 'dino']
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)
-        if self.use_pyramid_neck:
-            self.manually_controlled_decoder_in_channels = [c * (1 + int(self.config.mul_scl_ipt == 'cat')) for c in (1536, 768, 384, 192)]     # Use the channels of swin_v1_l as default.
-            self.pyramid_neck_x4 = LateralBlock(channels[0], self.manually_controlled_decoder_in_channels[0])
-            self.pyramid_neck_x3 = LateralBlock(channels[1], self.manually_controlled_decoder_in_channels[1])
-            self.pyramid_neck_x2 = LateralBlock(channels[2], self.manually_controlled_decoder_in_channels[2])
-            self.pyramid_neck_x1 = LateralBlock(channels[3], self.manually_controlled_decoder_in_channels[3])
 
+        # Pyramid neck layers (x1, x2, x3, x4)
+        if self.use_pyramid_neck:
+            self.manually_controlled_decoder_in_channels = [c * (1 + int(self.config.mul_scl_ipt == 'cat')) for c in (1536, 768, 384, 192)]
+            self.pyramid_necks = nn.ModuleList([
+                LateralBlock(channels[i], self.manually_controlled_decoder_in_channels[i])
+                for i in range(4)
+            ])
+
+        # Inward reference configuration
         if self.config.dec_ipt:
             self.split = self.config.dec_ipt_split
             N_dec_ipt = 64
@@ -39,59 +105,77 @@ class Decoder(nn.Module):
             ipt_cha_opt = 1
             ipt_blk_in_channels = [2**i*3 for i in (10, 8, 6, 4, 0)] if self.split else [3] * 5
             ipt_blk_out_channels = [[N_dec_ipt, channels[i]//8][ipt_cha_opt] for i in range(4)]
-            self.ipt_blk5 = DBlock(ipt_blk_in_channels[0], ipt_blk_out_channels[0], inter_channels=ic)
-            self.ipt_blk4 = DBlock(ipt_blk_in_channels[1], ipt_blk_out_channels[0], inter_channels=ic)
-            self.ipt_blk3 = DBlock(ipt_blk_in_channels[2], ipt_blk_out_channels[1], inter_channels=ic)
-            self.ipt_blk2 = DBlock(ipt_blk_in_channels[3], ipt_blk_out_channels[2], inter_channels=ic)
-            self.ipt_blk1 = DBlock(ipt_blk_in_channels[4], ipt_blk_out_channels[3], inter_channels=ic)
         else:
             self.split = None
+            ipt_blk_out_channels = None
 
+        # Calculate decoder block channels
         if self.use_pyramid_neck:
             bb_neck_out_channels = [c for c in self.manually_controlled_decoder_in_channels]
         else:
             bb_neck_out_channels = channels.copy()
         dec_blk_out_channels = [c for c in bb_neck_out_channels[1:]] + [bb_neck_out_channels[-1] // 2]
+
         if self.config.dec_ipt:
             dec_blk_in_channels = [bb_neck_out_channels[i] + ipt_blk_out_channels[max(0, i - 1)] for i in range(len(bb_neck_out_channels))]
-
-            if self.config.use_SGG:
-                self.gate_5 = SGG(semantic_channels=bb_neck_out_channels[0], high_freq_channels=ipt_blk_out_channels[0])
-                self.gate_4 = SGG(semantic_channels=bb_neck_out_channels[1], high_freq_channels=ipt_blk_out_channels[0])
-                self.gate_3 = SGG(semantic_channels=bb_neck_out_channels[2], high_freq_channels=ipt_blk_out_channels[1])
-                self.gate_2 = SGG(semantic_channels=bb_neck_out_channels[3], high_freq_channels=ipt_blk_out_channels[2])
-                self.gate_1 = SGG(semantic_channels=dec_blk_out_channels[3], high_freq_channels=ipt_blk_out_channels[3])
         else:
             dec_blk_in_channels = [bb_neck_out_channels[i] for i in range(len(bb_neck_out_channels))]
 
-        self.decoder_block4 = DecoderBlock(dec_blk_in_channels[0], dec_blk_out_channels[0])     # + neck_x3
-        self.decoder_block3 = DecoderBlock(dec_blk_in_channels[1], dec_blk_out_channels[1])
-        self.decoder_block2 = DecoderBlock(dec_blk_in_channels[2], dec_blk_out_channels[2])
-        self.decoder_block1 = DecoderBlock(dec_blk_in_channels[3], dec_blk_out_channels[3])
+        # Store channel info for forward pass
+        self.bb_neck_out_channels = bb_neck_out_channels
+        self.dec_blk_out_channels = dec_blk_out_channels
+        self.ipt_blk_out_channels = ipt_blk_out_channels
+
+        # Inward reference modules (5 stages: for x4, x3, x2, x1, and final output)
+        if self.config.dec_ipt:
+            ipt_blks = [
+                DBlock(ipt_blk_in_channels[i], ipt_blk_out_channels[min(i, len(ipt_blk_out_channels)-1)], inter_channels=ic)
+                for i in range(5)
+            ]
+            if self.config.use_SGG:
+                gates_semantic_channels = bb_neck_out_channels + [dec_blk_out_channels[3]]
+                gates_highfreq_channels = [ipt_blk_out_channels[0], ipt_blk_out_channels[0],
+                                          ipt_blk_out_channels[1], ipt_blk_out_channels[2], ipt_blk_out_channels[3]]
+                gates = [
+                    SGG(semantic_channels=gates_semantic_channels[i], high_freq_channels=gates_highfreq_channels[i])
+                    for i in range(5)
+                ]
+            else:
+                gates = [None] * 5
+
+            self.inward_refs = nn.ModuleList([
+                InwardReferenceModule(ipt_blks[i], gates[i], self.config.use_SGG)
+                for i in range(5)
+            ])
+
+        # Decoder blocks (4 stages: x4 -> x3 -> x2 -> x1)
+        self.decoder_blocks = nn.ModuleList([
+            DecoderBlock(dec_blk_in_channels[i], dec_blk_out_channels[i])
+            for i in range(4)
+        ])
+
+        # Final output conv
         in_ch_out = dec_blk_out_channels[3] + (ipt_blk_out_channels[3] if self.config.dec_ipt else 0)
         self.conv_out1 = nn.Sequential(nn.Conv2d(in_ch_out, 1, 1, 1, 0))
 
+        # Multi-scale supervision (3 stages: x4, x3, x2)
         if self.config.ms_supervision:
-            self.conv_ms_spvn_4 = nn.Conv2d(dec_blk_out_channels[0], 1, 1, 1, 0)
-            self.conv_ms_spvn_3 = nn.Conv2d(dec_blk_out_channels[1], 1, 1, 1, 0)
-            self.conv_ms_spvn_2 = nn.Conv2d(dec_blk_out_channels[2], 1, 1, 1, 0)
+            self.conv_ms_spvns = nn.ModuleList([
+                nn.Conv2d(dec_blk_out_channels[i], 1, 1, 1, 0)
+                for i in range(3)  # stages 4, 3, 2
+            ])
 
+            # Outward reference modules (3 stages: x4, x3, x2)
             if self.config.out_ref:
                 _N = 16
-                self.gdt_convs_4 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[0], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_pred_4 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_4 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[0], 1, 1, 0))
-
-                self.gdt_convs_3 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[1], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_pred_3 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_3 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[1], 1, 1, 0))
-
-                self.gdt_convs_2 = nn.Sequential(nn.Conv2d(dec_blk_out_channels[2], _N, 3, 1, 1, bias=False), build_norm_layer(_N, self.config.norm), build_act_layer(self.config.act))
-                self.gdt_convs_pred_2 = nn.Sequential(nn.Conv2d(_N, 1, 1, 1, 0))
-                self.gdt_convs_attn_2 = nn.Sequential(nn.Conv2d(_N, dec_blk_out_channels[2], 1, 1, 0))
+                self.outward_refs = nn.ModuleList([
+                    OutwardReferenceModule(dec_blk_out_channels[i], _N, self.config.norm, self.config.act)
+                    for i in range(3)  # stages 4, 3, 2
+                ])
 
 
     def forward(self, features):
+        # Parse input features
         if self.training and self.config.out_ref:
             outs_gdt_pred = []
             outs_gdt_label = []
@@ -100,97 +184,80 @@ class Decoder(nn.Module):
             x, x1, x2, x3, x4 = features
             out_ref = None
 
-        size_x1_to_x4_template = [(x.shape[2] // (2 ** i), x.shape[3] // (2 ** i)) for i in (2, 3, 4, 5)]
+        # Apply pyramid neck if needed
+        feature_list = [x4, x3, x2, x1]  # From coarse to fine
+        size_templates = [(x.shape[2] // (2 ** i), x.shape[3] // (2 ** i)) for i in (5, 4, 3, 2)]
+
         if self.use_pyramid_neck:
-            x1 = F.interpolate(x1, size=size_x1_to_x4_template[0], mode='bilinear', align_corners=True)
-            x1 = self.pyramid_neck_x1(x1)
+            for i in range(4):
+                feature_list[i] = F.interpolate(feature_list[i], size=size_templates[i], mode='bilinear', align_corners=True)
+                feature_list[i] = self.pyramid_necks[i](feature_list[i])
 
-            x2 = F.interpolate(x2, size=size_x1_to_x4_template[1], mode='bilinear', align_corners=True)
-            x2 = self.pyramid_neck_x2(x2)
-
-            x3 = F.interpolate(x3, size=size_x1_to_x4_template[2], mode='bilinear', align_corners=True)
-            x3 = self.pyramid_neck_x3(x3)
-
-            x4 = F.interpolate(x4, size=size_x1_to_x4_template[3], mode='bilinear', align_corners=True)
-            x4 = self.pyramid_neck_x4(x4)
         outs = []
+        prev_output = None
 
+        # Process stages 4, 3, 2 (with multi-scale supervision and outward reference)
+        for stage_idx in range(3):  # stages 4, 3, 2 (indices: 0, 1, 2)
+            # Get current feature
+            curr_feat = feature_list[stage_idx]
+
+            # Fuse with previous stage output if exists
+            if prev_output is not None:
+                upsampled = F.interpolate(prev_output, size=curr_feat.shape[2:], mode='bilinear', align_corners=True)
+                curr_feat = upsampled + curr_feat
+
+            # Inward reference
+            if self.config.dec_ipt:
+                patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+                inward_ref = self.inward_refs[stage_idx](patches_batch, curr_feat.shape[2:], curr_feat)
+                curr_feat = torch.cat((curr_feat, inward_ref), 1)
+
+            # Decoder block
+            curr_output = self.decoder_blocks[stage_idx](curr_feat)
+
+            # Multi-scale supervision
+            m_out = None
+            if self.config.ms_supervision and self.training:
+                m_out = self.conv_ms_spvns[stage_idx](curr_output)
+
+            # Outward reference
+            if self.config.out_ref:
+                curr_output, gdt_pred, gdt_label = self.outward_refs[stage_idx](
+                    curr_output, m_out, out_ref, self.training
+                )
+                if self.training and gdt_pred is not None:
+                    outs_gdt_pred.append(gdt_pred)
+                    outs_gdt_label.append(gdt_label)
+
+            # Save for multi-scale supervision output
+            if self.config.ms_supervision and self.training:
+                outs.append(m_out)
+
+            prev_output = curr_output
+
+        # Process stage 1 (final stage, no multi-scale supervision or outward reference)
+        curr_feat = feature_list[3]  # x1
+        upsampled = F.interpolate(prev_output, size=curr_feat.shape[2:], mode='bilinear', align_corners=True)
+        curr_feat = upsampled + curr_feat
+
+        # Inward reference for stage 1
         if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=x4, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
-            inward_ref_5 = self.ipt_blk5(F.interpolate(patches_batch, size=x4.shape[2:], mode='bilinear', align_corners=True))
-            x4 = torch.cat((x4, self.gate_5(x4, inward_ref_5) if self.config.use_SGG else inward_ref_5), 1)
-        p4 = self.decoder_block4(x4)
-        m4 = self.conv_ms_spvn_4(p4) if self.config.ms_supervision and self.training else None
+            patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+            inward_ref = self.inward_refs[3](patches_batch, curr_feat.shape[2:], curr_feat)
+            curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
-        if self.config.out_ref:
-            p4_gdt = self.gdt_convs_4(p4)
-            if self.training:
-                gdt_label_main_4 = out_ref * F.interpolate(m4, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
-                outs_gdt_label.append(gdt_label_main_4)
-                gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt).sigmoid()
-                outs_gdt_pred.append(gdt_pred_4)
-            gdt_attn_4 = self.gdt_convs_attn_4(p4_gdt).sigmoid()
-            p4 = p4 * (1 + gdt_attn_4)
+        # Decoder block for stage 1
+        curr_output = self.decoder_blocks[3](curr_feat)
+        curr_output = F.interpolate(curr_output, size=x.shape[2:], mode='bilinear', align_corners=True)
 
-        _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
-        _p3 = _p4 + x3
-
+        # Final inward reference
         if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=_p3, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
-            inward_ref_4 = self.ipt_blk4(F.interpolate(patches_batch, size=x3.shape[2:], mode='bilinear', align_corners=True))
-            _p3 = torch.cat((_p3, self.gate_4(_p3, inward_ref_4) if self.config.use_SGG else inward_ref_4), 1)
-        p3 = self.decoder_block3(_p3)
-        m3 = self.conv_ms_spvn_3(p3) if self.config.ms_supervision and self.training else None
+            patches_batch = image2patches(x, patch_ref=curr_output, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+            inward_ref = self.inward_refs[4](patches_batch, x.shape[2:], curr_output)
+            curr_output = torch.cat((curr_output, inward_ref), 1)
 
-        if self.config.out_ref:
-            p3_gdt = self.gdt_convs_3(p3)
-            if self.training:
-                gdt_label_main_3 = out_ref * F.interpolate(m3, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
-                outs_gdt_label.append(gdt_label_main_3)
-                gdt_pred_3 = self.gdt_convs_pred_3(p3_gdt).sigmoid()
-                outs_gdt_pred.append(gdt_pred_3)
-            gdt_attn_3 = self.gdt_convs_attn_3(p3_gdt).sigmoid()
-            p3 = p3 * (1 + gdt_attn_3)
-
-        _p3 = F.interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
-        _p2 = _p3 + x2
-
-        if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=_p2, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
-            inward_ref_3 = self.ipt_blk3(F.interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True))
-            _p2 = torch.cat((_p2, self.gate_3(_p2, inward_ref_3) if self.config.use_SGG else inward_ref_3), 1)
-        p2 = self.decoder_block2(_p2)
-        m2 = self.conv_ms_spvn_2(p2) if self.config.ms_supervision and self.training else None
-
-        if self.config.out_ref:
-            p2_gdt = self.gdt_convs_2(p2)
-            if self.training:
-                gdt_label_main_2 = out_ref * F.interpolate(m2, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
-                outs_gdt_label.append(gdt_label_main_2)
-                gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt).sigmoid()
-                outs_gdt_pred.append(gdt_pred_2)
-            gdt_attn_2 = self.gdt_convs_attn_2(p2_gdt).sigmoid()
-            p2 = p2 * (1 + gdt_attn_2)
-
-        _p2 = F.interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
-        _p1 = _p2 + x1
-
-        if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=_p1, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
-            inward_ref_2 = self.ipt_blk2(F.interpolate(patches_batch, size=x1.shape[2:], mode='bilinear', align_corners=True))
-            _p1 = torch.cat((_p1, self.gate_2(_p1, inward_ref_2) if self.config.use_SGG else inward_ref_2), 1)
-        _p1 = self.decoder_block1(_p1)
-        _p1 = F.interpolate(_p1, size=x.shape[2:], mode='bilinear', align_corners=True)
-
-        if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=_p1, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
-            inward_ref_1 = self.ipt_blk1(F.interpolate(patches_batch, size=x.shape[2:], mode='bilinear', align_corners=True))
-            _p1 = torch.cat((_p1, self.gate_1(_p1, inward_ref_1) if self.config.use_SGG else inward_ref_1), 1)
-        p1_out = self.conv_out1(_p1)
-
-        if self.config.ms_supervision and self.training:
-            outs.append(m4)
-            outs.append(m3)
-            outs.append(m2)
+        # Final output
+        p1_out = self.conv_out1(curr_output)
         outs.append(p1_out)
+
         return outs if not (self.config.out_ref and self.training) else ([outs_gdt_pred, outs_gdt_label], outs)

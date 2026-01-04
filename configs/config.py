@@ -21,7 +21,7 @@ class Config:
 
         # PATH settings
         # Make up your file system as: SYS_HOME_DIR/codes/dis/BiRefNetv2, SYS_HOME_DIR/datasets/dis/xx, SYS_HOME_DIR/weights/xx
-        self.sys_home_dir = [os.path.expanduser('~'), '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][1]   # Default, custom
+        self.sys_home_dir = [os.path.expanduser('~'), '/workspace', '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][-1]   # Default, custom
         self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/others/dis')
 
         # Import sub-configs

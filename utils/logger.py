@@ -96,18 +96,18 @@ class PerformanceProfiler:
         # Calculate statistics
         avg_times = {k: v / self.counts[k] for k, v in self.timers.items()}
 
-        # ===== 重要：计算真正的 overhead =====
-        # batch_overhead 原本包含了整个 _train_batch 的时间
-        # 我们需要减去已经单独计时的部分
+        # ===== IMPORTANT: Calculate actual overhead =====
+        # batch_overhead originally includes the entire _train_batch time
+        # We need to subtract the individually timed components
         total_batch_time = avg_times.get('batch_overhead', 0)
         forward_time = avg_times.get('forward', 0)
         backward_time = avg_times.get('backward', 0)
         optimizer_time = avg_times.get('optimizer', 0)
 
-        # 真正的 overhead = 总时间 - 核心计算时间
+        # Actual overhead = total time - core computation time
         true_overhead = total_batch_time - forward_time - backward_time - optimizer_time
 
-        # 更新 avg_times（用于后续显示和分析）
+        # Update avg_times (for subsequent display and analysis)
         avg_times['batch_overhead'] = true_overhead
 
         # GPU Memory
@@ -145,7 +145,7 @@ class PerformanceProfiler:
         total = avg_times.get('total_iteration', 1)
         data_loading = avg_times.get('data_loading', 0)
         forward = avg_times.get('forward', 0)
-        batch_overhead = avg_times.get('batch_overhead', 0)  # 改名
+        batch_overhead = avg_times.get('batch_overhead', 0)  # Renamed
         backward = avg_times.get('backward', 0)
         optimizer = avg_times.get('optimizer', 0)
 
@@ -162,7 +162,7 @@ class PerformanceProfiler:
             logger.info("   → Enable torch.compile() if not already")
             logger.info("   → Use mixed precision (bf16/fp16)")
 
-        # 更新这里的说明
+        # Updated explanation for batch overhead
         if batch_overhead / total > 0.15:
             logger.info("⚠️  BATCH OVERHEAD is high (>15% of time)")
             logger.info("   → This includes: data prep, loss computation, logging")
@@ -227,7 +227,7 @@ def enable_profiling(trainer, accelerator, logger, report_interval=100):
     # Minimal wrapper for _train_batch - only add component-level timing
     @wraps(original_train_batch)
     def profiled_train_batch(batch):
-        # Hook model forward - 改为 Hook forward 方法而不是 __call__
+        # Hook model forward method instead of __call__
         original_model_forward = trainer.model.forward
         trainer.model.forward = create_timing_hook('forward')(original_model_forward)
 

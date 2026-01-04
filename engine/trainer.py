@@ -33,7 +33,11 @@ class Trainer:
         gts = batch[1]
         class_labels = batch[2]
         self.optimizer.zero_grad()
-        scaled_preds, class_preds_lst = self.model(inputs, gts=gts if config.out_ref_type[:3] == 'gt_' else None, out_ref_type=config.out_ref_type)
+        scaled_preds, class_preds_lst = self.model(
+            inputs,
+            gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type[:3] == 'gt_' else None,
+            out_ref_type=config.out_ref_type
+        )
         if config.out_ref:
             (outs_out_ref_preds, outs_out_ref_labels), scaled_preds = scaled_preds
             loss_out_ref = 0

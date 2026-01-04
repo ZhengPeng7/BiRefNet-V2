@@ -59,7 +59,7 @@ def process_with_measures(args_list):
     """Create independent measure objects for parallel processing."""
     data, metrics = args_list
 
-    # 创建临时的 measures 对象
+    # Create temporary measures object
     temp_measures = {}
     if 'E' in metrics:
         temp_measures['E'] = EMeasure()
