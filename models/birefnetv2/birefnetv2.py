@@ -101,13 +101,11 @@ class BiRefNetv2(
 
     def _get_out_ref_by_type(self, x, gts, out_ref_type):
         if out_ref_type == 'im_lap':
-            x_gray = kornia.color.rgb_to_grayscale(x)
-            lap = kornia.filters.laplacian(x_gray, kernel_size=5)
+            lap = kornia.filters.laplacian(kornia.color.rgb_to_grayscale(x), kernel_size=5)
             lap = torch.abs(lap)
             out_ref = torch.tanh(lap)
         elif out_ref_type == 'im_sob':
-            x_gray = kornia.color.rgb_to_grayscale(x)
-            lap = kornia.filters.sobel(x_gray)
+            lap = kornia.filters.sobel(kornia.color.rgb_to_grayscale(x))
             lap = torch.abs(lap)
             out_ref = torch.tanh(lap)
         elif out_ref_type == 'gt_mpl':
@@ -124,15 +122,16 @@ class BiRefNetv2(
             else:
                 print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
                 exit()
-        elif out_ref_type == 'gt_lap':
+        elif out_ref_type == 'gt_sob':
             if gts is not None:
-                lap = kornia.filters.sobel(x_gray)
+                lap = kornia.filters.sobel(kornia.color.rgb_to_grayscale(x))
                 lap = torch.abs(lap)
                 out_ref = torch.tanh(lap)
             else:
                 print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
                 exit()
         else:
+            print('out_ref_type:', type(out_ref_type), out_ref_type)
             print('Unknown out_ref_type: {:s}. Exit now!'.format(out_ref_type))
             exit()
         return out_ref
