@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..modules.decoder_blocks import BasicDecBlk, ResBlk, BasicDecBlkEdgeAware
+from ..modules.decoder_blocks import *
 from ..modules.aspp import ASPP
 from ..modules.utils import image2patches, build_norm_layer, build_act_layer
 from ..modules.layers import (

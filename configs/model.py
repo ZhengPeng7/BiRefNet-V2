@@ -16,9 +16,24 @@ class ConfigModel:
         self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
         self.mul_scl_ipt = ['', 'add', 'cat'][0]
 
-        self.dec_att = ['', 'ASPP'][1]
+        # Decoder block type
+        self.dec_blk = [
+            'BasicDecBlk',                        # 0: conv only
+            'ResBlk',                             # 1: pre-act residual
+            'BasicDecBlkDualBranch',              # 2: dual-branch
+            'BasicDecBlkDualBranch_MultiScale',   # 3: multi-scale boundary
+            'BasicDecBlkDualBranch_Full',         # 4: full improvements
+        ][2]
+
+        # Transformer block for context branch (used by DualBranch decoder blocks)
+        self.transformer_block = [
+            'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
+        ][0]
+
+        # Transformer depth (number of stacked transformer blocks)
+        self.transformer_depth = 1
+
         self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
-        self.dec_blk = ['BasicDecBlk', 'ResBlk'][0]
         self.norm = ['LN', 'BN', 'GN'][0]
         self.act = ['GELU', 'ReLU', 'SiLU'][0]
 

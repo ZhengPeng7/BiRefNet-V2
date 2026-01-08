@@ -1,12 +1,15 @@
 #!/bin/bash
-# Example: `scripts/train_test.sh 0,1 BiRefNetv2-DIS 0`
+# Example: `./scripts/train_test.sh 0,1 3 $(basename "$(pwd)") 0`
 
-devices=${1:-"0"}
-task_name=${2:-$(basename "$(pwd)")}
+devices=${1:-"0"} && devices=${devices%%,} && devices=${devices##,}
+N_RUNS=${2:-1}
+task_name=${3:-$(basename "$(pwd)")}
+devices_test=${4:-${devices%%,*}}
 
-bash scripts/train.sh ${task_name} ${devices}
-
-devices_test=${3:-0}
-bash scripts/test.sh ${devices_test}
+for run_id in $(seq 0 $((N_RUNS - 1))); do
+    method="${task_name}$( [ ${run_id} -gt 0 ] && echo "-${run_id}" )"
+    bash scripts/train.sh ${method} ${devices}
+    bash scripts/test.sh ${devices_test}
+done
 
 hostname

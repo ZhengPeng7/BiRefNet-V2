@@ -1,6 +1,6 @@
 #!/bin/bash
 GPU_num=${1:-1}
-group_suffix=${2:-'large'}
+group_suffix=${2:-'small'}
 group_GPU=ma4agi${group_suffix}_gpu
 work_dir=${3:-$(pwd)}
 task_name=$(basename "${work_dir}")

@@ -35,9 +35,14 @@ class BiRefNetv2(
             )
 
         if self.config.squeeze_block:
+            squeeze_cls_name = self.config.squeeze_block.split('_x')[0]
+            squeeze_cls = eval(squeeze_cls_name)
+            squeeze_num = eval(self.config.squeeze_block.split('_x')[1])
+            # Pass aspp=True for decoder blocks that support it
+            kwargs = {'aspp': True} if squeeze_cls_name in ('BasicDecBlk', 'ResBlk') else {}
             self.squeeze_module = nn.Sequential(*[
-                eval(self.config.squeeze_block.split('_x')[0])(channels[0]+sum(self.config.cxt), channels[0])
-                for _ in range(eval(self.config.squeeze_block.split('_x')[1]))
+                squeeze_cls(channels[0]+sum(self.config.cxt), channels[0], **kwargs)
+                for _ in range(squeeze_num)
             ])
 
         self.decoder = Decoder(channels)
