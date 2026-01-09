@@ -2,7 +2,8 @@
 GPU_num=${1:-1}
 group_suffix=${2:-'small'}
 group_GPU=ma4agi${group_suffix}_gpu
-work_dir=${3:-$(pwd)}
+N_RUNS=${3:-3}
+work_dir=${4:-$(pwd)}
 task_name=$(basename "${work_dir}")
 devices=$(seq -s, 0 $(( GPU_num - 1 )))
 rjob_name=rjob-p-${task_name}
@@ -19,5 +20,5 @@ rjob submit --name=${rjob_name} --gpu=${GPU_num} --memory=$(( GPU_num * 230000))
     --host-network=true --auto-restart=always --gang-start=true -e DISTRIBUTED_JOB=true \
     -- bash -exc "
         cd ${work_dir}
-        bash ./scripts/sub_inner.sh ${devices} ${task_name}
+        bash ./scripts/sub_inner.sh ${devices} ${N_RUNS} ${task_name}
     "
