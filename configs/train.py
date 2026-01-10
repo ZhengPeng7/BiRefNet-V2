@@ -51,7 +51,7 @@ class ConfigTrain:
                 'bce': 30 * 1,          # high performance
                 'iou': 4 * 1,         # 0 / 255
                 'ssim': 400 * 1,          # help contours,
-                'ot': 300 * 0,  # boundary loss with optimal transport.
+                'ot': 300 * 1,  # boundary loss with optimal transport.
 
                 'iou_patch': 0.5 * 0,   # 0 / 255, win_size = (64, 64)
                 'mae': 30 * 0,
