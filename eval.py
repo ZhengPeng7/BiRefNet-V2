@@ -61,10 +61,33 @@ if __name__ == '__main__':
     if args.metrics == 'all':
         args.metrics = '+'.join(['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE'][:100 if sum(['DIS-' in _data for _data in args.data_lst.split('+')]) else -1])
 
+    def sort_key(model_name):
+        """Sort by method name first, then by epoch number (descending)."""
+        parts = model_name.split('--epoch_')
+        if len(parts) == 2:
+            method_name = parts[0]
+            try:
+                epoch_num = int(parts[1].split('-')[0])
+            except ValueError:
+                epoch_num = 0
+            return (method_name, -epoch_num)
+        parts = model_name.split('epoch_')
+        if len(parts) == 2:
+            method_name = parts[0].rstrip('-_')
+            try:
+                epoch_num = int(parts[1].split('-')[0])
+            except ValueError:
+                epoch_num = 0
+            return (method_name, -epoch_num)
+        return (model_name, 0)
+
     try:
-        args.model_lst = [m for m in sorted(os.listdir(args.pred_root), key=lambda x: int(x.split('epoch_')[-1].split('-')[0]), reverse=True) if int(m.split('epoch_')[-1].split('-')[0]) % 1 == 0]
+        args.model_lst = sorted(
+            [m for m in os.listdir(args.pred_root) if 'epoch_' in m],
+            key=sort_key
+        )
     except Exception as e:
         print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
-        args.model_lst = [m for m in sorted(os.listdir(args.pred_root))]
+        args.model_lst = sorted(os.listdir(args.pred_root))
 
     do_eval(args)

@@ -7,7 +7,7 @@ task_name=${3:-$(basename "$(pwd)")}
 devices_test=${4:-${devices%%,*}}
 
 for run_id in $(seq 0 $((N_RUNS - 1))); do
-    method="${task_name}$( [ ${run_id} -gt 0 ] && echo "-${run_id}" )"
+    method="${task_name}$( [ ${run_id} -gt 0 ] && echo "_${run_id}" )"
     bash scripts/train.sh ${method} ${devices}
     bash scripts/test.sh ${devices_test}
 done

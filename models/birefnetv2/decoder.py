@@ -7,7 +7,7 @@ from ..modules.aspp import ASPP
 from ..modules.utils import image2patches, build_norm_layer, build_act_layer
 from ..modules.layers import (
     SimpleConvs, BasicLatBlk,
-    SemanticallyGuidedGate0, SemanticallyGuidedGate1,
+    SemanticallyGuidedGate0, SemanticallyGuidedGate1, SemanticallyGuidedGate2,
 )
 from configs.config import config
 
@@ -81,9 +81,7 @@ class Decoder(nn.Module):
         self.config = config
         DecoderBlock = eval(self.config.dec_blk)
         LateralBlock = eval(self.config.lat_blk)
-        SGG = (
-            SemanticallyGuidedGate0, SemanticallyGuidedGate1,
-        )[1]
+        SGG = eval(self.config.sgg_blk) if self.config.use_SGG else None
 
         self.bbs_without_pyramid = ['vit', 'dino']
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)

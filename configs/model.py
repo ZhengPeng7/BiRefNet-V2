@@ -12,6 +12,13 @@ class ConfigModel:
         self.dec_ipt_split = True and self.dec_ipt
         self.use_SGG = self.dec_ipt and True
 
+        # Semantically Guided Gate type (for InwardReferenceModule)
+        self.sgg_blk = [
+            'SemanticallyGuidedGate0',   # 0: simple, semantic-only gating
+            'SemanticallyGuidedGate1',   # 1: efficient dual-path with channel squeeze
+            'SemanticallyGuidedGate2',   # 2: multi-scale + boundary-aware
+        ][1] if self.use_SGG else None
+
         # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
         self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
         self.mul_scl_ipt = ['', 'add', 'cat'][0]
