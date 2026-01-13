@@ -57,6 +57,8 @@ def _create_ot_loss(cfg):
             num_samples=ot_cfg.get('max_samples', 4096),
             min_blur=ot_cfg.get('min_blur', 0.001),
             max_blur=ot_cfg.get('max_blur', 0.005),
+            edge_mode=ot_cfg.get('region_edge_mode', 'sobel'),
+            edge_kernel_size=ot_cfg.get('region_edge_kernel_size', 7),
         )
     elif variant == 'hybrid':
         base_loss = DynamicHybridOTLoss(
@@ -115,6 +117,7 @@ class PixLoss(nn.Module):
     def forward(self, scaled_preds, gt, pix_loss_lambda=1.0):
         loss = 0.
         loss_dict = {}
+
         for idx_scaled_pred, pred_lvl in enumerate(scaled_preds):
             lambda_loss = 1.0 if idx_scaled_pred == len(scaled_preds) - 1 else 1.0 * 1.0
             if pred_lvl.shape != gt.shape:
@@ -126,6 +129,7 @@ class PixLoss(nn.Module):
                 _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
                 loss += _loss
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
+
         return loss, loss_dict
 
 

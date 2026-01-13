@@ -9,7 +9,7 @@ import math
 class BoundaryDetector(nn.Module):
     """
     Multi-mode boundary detection for OT loss.
-    Supports: sobel_laplacian, multi_scale, morphological, adaptive
+    Supports: sobel_laplacian, morphological, adaptive
     """
     def __init__(self, mode='sobel_laplacian', kernel_sizes=None):
         super().__init__()
@@ -29,17 +29,6 @@ class BoundaryDetector(nn.Module):
             boundary_sobel = kornia.filters.sobel(masks_f)
             boundary_laplacian = torch.abs(kornia.filters.laplacian(masks_f, kernel_size=5))
             return 0.5 * boundary_sobel + 0.5 * boundary_laplacian
-
-        elif self.mode == 'multi_scale':
-            boundaries = []
-            for ks in self.kernel_sizes:
-                sob = kornia.filters.sobel(masks_f)
-                lap = torch.abs(kornia.filters.laplacian(masks_f, kernel_size=ks))
-                boundaries.append(sob + lap)
-            weights = [1.0, 0.75, 0.5][:len(boundaries)]
-            total_weight = sum(weights)
-            boundary = sum(w * b for w, b in zip(weights, boundaries)) / total_weight
-            return boundary
 
         elif self.mode == 'morphological':
             kernel_size = max(self.kernel_sizes)
@@ -208,7 +197,9 @@ class DynamicOTRegionLoss(nn.Module):
                  edge_weight: float = 5.0,
                  num_samples: int = 4096,
                  min_blur: float = 0.001,
-                 max_blur: float = None):
+                 max_blur: float = None,
+                 edge_mode: str = 'sobel',
+                 edge_kernel_size: int = 7):
         super(DynamicOTRegionLoss, self).__init__()
         self.blur = blur
         self.min_blur = min_blur
@@ -222,6 +213,8 @@ class DynamicOTRegionLoss(nn.Module):
         )
         self.num_samples = num_samples
         self.edge_weight = edge_weight
+        self.edge_mode = edge_mode
+        self.edge_kernel_size = edge_kernel_size
         self.coords_cache = {}
 
     def step(self, current_step: int, total_steps: int):
@@ -257,16 +250,26 @@ class DynamicOTRegionLoss(nn.Module):
             self.coords_cache[key] = coords
         return self.coords_cache[key]
 
+    def _detect_edges(self, target_f):
+        """Detect edges based on edge_mode."""
+        if self.edge_mode == 'morphological':
+            pad = self.edge_kernel_size // 2
+            dilated = F.max_pool2d(target_f, self.edge_kernel_size, stride=1, padding=pad)
+            eroded = -F.max_pool2d(-target_f, self.edge_kernel_size, stride=1, padding=pad)
+            return (dilated - eroded) + 1e-6
+        else:  # 'sobel' (default)
+            return kornia.filters.sobel(target_f) + 1e-6
+
     def _sample_points(self, pred, target):
         """
-        Sample points based on: edges (×edge_weight) + errors + foreground (×0.1).
+        Sample points based on: edges (xedge_weight) + errors + foreground (x0.1).
         """
         B, _, H, W = pred.shape
         device = pred.device
         N = self.num_samples
 
         target_f = target.float()
-        edges = kornia.filters.sobel(target_f) + 1e-6
+        edges = self._detect_edges(target_f)
         error = torch.abs(pred - target_f)
 
         weights = edges * self.edge_weight + error + 0.1 * target_f

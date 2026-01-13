@@ -5,6 +5,7 @@ from .data import ConfigData
 from .model import ConfigModel
 from .task import ConfigTask
 from .train import ConfigTrain
+from .loss import ConfigLoss
 from .misc import ConfigMisc
 
 
@@ -21,11 +22,11 @@ class Config:
 
         # PATH settings
         # Make up your file system as: SYS_HOME_DIR/codes/dis/BiRefNetv2, SYS_HOME_DIR/datasets/dis/xx, SYS_HOME_DIR/weights/xx
-        self.sys_home_dir = [os.path.expanduser('~'), '/workspace', '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][-1]   # Default, custom
+        self.sys_home_dir = [os.path.expanduser('~'), '/workspace', '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][1]   # Default, custom
         self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/others/dis')
 
         # Import sub-configs
-        for sub_cfg_cls in (ConfigTask, ConfigData, ConfigModel, ConfigTrain, ConfigMisc):
+        for sub_cfg_cls in (ConfigTask, ConfigData, ConfigModel, ConfigTrain, ConfigLoss, ConfigMisc):
             sub_cfg = sub_cfg_cls(self)
             for k, v in sub_cfg.__dict__.items():
                 setattr(self, k, v)
