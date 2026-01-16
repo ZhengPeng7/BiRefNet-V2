@@ -167,10 +167,6 @@ class MyData(data.Dataset):
                 array_foreground_background = array_foreground * array_mask + array_background * (1 - array_mask)
                 image = Image.fromarray(array_foreground_background.astype(np.uint8))
             image, label = preproc(image, label, preproc_methods=config.preproc_methods)
-        # else:
-        #     if _label.shape[0] > 2048 or _label.shape[1] > 2048:
-        #         _image = cv2.resize(_image, (2048, 2048), interpolation=cv2.INTER_LINEAR)
-        #         _label = cv2.resize(_label, (2048, 2048), interpolation=cv2.INTER_LINEAR)
 
         # At present, we use fixed sizes in inference, instead of consistent dynamic size with training.
         if self.is_train:
@@ -195,7 +191,7 @@ class MyData(data.Dataset):
 def custom_collate_fn(batch):
     if config.dynamic_size:
         dynamic_size = tuple(sorted(config.dynamic_size))
-        dynamic_size_batch = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32) # select a value randomly in the range of [dynamic_size[0/1][0], dynamic_size[0/1][1]].
+        dynamic_size_batch = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32)
         data_size = dynamic_size_batch
     else:
         data_size = config.size
@@ -209,6 +205,8 @@ def custom_collate_fn(batch):
         transforms.Resize(data_size[::-1]),
         transforms.ToTensor(),
     ])
+
     for image, label, class_label in batch:
         new_batch.append((transform_image(image), transform_label(label), class_label))
+
     return data._utils.collate.default_collate(new_batch)

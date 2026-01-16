@@ -4,7 +4,7 @@ import torch.nn.functional as F
 
 from ..modules.decoder_blocks import *
 from ..modules.aspp import ASPP
-from ..modules.utils import image2patches, build_norm_layer, build_act_layer
+from ..modules.utils import image2patches, get_patch_channels, build_norm_layer, build_act_layer
 from ..modules.layers import (
     SimpleConvs, BasicLatBlk,
     SemanticallyGuidedGate0, SemanticallyGuidedGate1, SemanticallyGuidedGate2,
@@ -97,14 +97,22 @@ class Decoder(nn.Module):
         # Inward reference configuration
         if self.config.dec_ipt:
             self.split = self.config.dec_ipt_split
+            self.overlap = getattr(self.config, 'dec_ipt_overlap', 0)
             N_dec_ipt = 64
             DBlock = SimpleConvs
             ic = 64
             ipt_cha_opt = 1
-            ipt_blk_in_channels = [2**i*3 for i in (10, 8, 6, 4, 0)] if self.split else [3] * 5
+            # Channel calculation: C * (ks_h + 2*overlap) * (ks_w + 2*overlap)
+            # ks values for 1024x1024 input: 32, 16, 8, 4, 1 for stages 4, 3, 2, 1, final
+            if self.split:
+                ks_values = [32, 16, 8, 4, 1]  # patch sizes for each stage
+                ipt_blk_in_channels = [get_patch_channels(3, ks, ks, self.overlap) for ks in ks_values]
+            else:
+                ipt_blk_in_channels = [3] * 5
             ipt_blk_out_channels = [[N_dec_ipt, channels[i]//8][ipt_cha_opt] for i in range(4)]
         else:
             self.split = None
+            self.overlap = 0
             ipt_blk_out_channels = None
 
         # Calculate decoder block channels
@@ -206,7 +214,7 @@ class Decoder(nn.Module):
 
             # Inward reference
             if self.config.dec_ipt:
-                patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+                patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
                 inward_ref = self.inward_refs[stage_idx](patches_batch, curr_feat.shape[2:], curr_feat)
                 curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
@@ -240,7 +248,7 @@ class Decoder(nn.Module):
 
         # Inward reference for stage 1
         if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+            patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
             inward_ref = self.inward_refs[3](patches_batch, curr_feat.shape[2:], curr_feat)
             curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
@@ -250,7 +258,7 @@ class Decoder(nn.Module):
 
         # Final inward reference
         if self.config.dec_ipt:
-            patches_batch = image2patches(x, patch_ref=curr_output, transformation='b c (h hg) (w wg) -> b (c hg wg) h w') if self.split else x
+            patches_batch = image2patches(x, patch_ref=curr_output, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
             inward_ref = self.inward_refs[4](patches_batch, x.shape[2:], curr_output)
             curr_output = torch.cat((curr_output, inward_ref), 1)
 

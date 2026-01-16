@@ -1,8 +1,8 @@
 #!/bin/bash
-GPU_num=${1:-1}
+GPU_num=${1:-2}
 group_suffix=${2:-'small'}
 group_GPU=ma4agi${group_suffix}_gpu
-N_RUNS=${3:-3}
+N_RUNS=${3:-1}
 work_dir=${4:-$(pwd)}
 task_name=$(basename "${work_dir}")
 devices=$(seq -s, 0 $(( GPU_num - 1 )))

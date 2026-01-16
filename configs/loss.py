@@ -36,11 +36,11 @@ class ConfigLoss:
 
         # OT Loss Configuration
         self.ot_config = {
-            'variant': ['boundary', 'region', 'hybrid'][1],
+            'variant': ['boundary', 'region', 'hybrid'][0],
 
             # Enhanced boundary detection
-            'enhanced_boundary': False,
-            'boundary_mode': ['sobel_laplacian', 'morphological', 'adaptive'][0],
+            'enhanced_boundary': True,
+            'boundary_mode': ['sobel_laplacian', 'morphological', 'adaptive'][2],
             'boundary_kernel_sizes': [3, 5, 7],
 
             # Multi-scale OT (applies OT to intermediate predictions)

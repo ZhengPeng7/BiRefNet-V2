@@ -10,6 +10,7 @@ class ConfigModel:
 
         self.dec_ipt = True
         self.dec_ipt_split = True and self.dec_ipt
+        self.dec_ipt_overlap = 0.2  # overlap width for image2patches, 0 means no overlap
         self.use_SGG = self.dec_ipt and True
 
         # Semantically Guided Gate type (for InwardReferenceModule)
@@ -73,6 +74,33 @@ class ConfigModel:
         if self.mul_scl_ipt == 'cat':
             self.lateral_channels_in_collection = [channel * 2 for channel in self.lateral_channels_in_collection]
         self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []    # context features from encoder
+
+        # Depth Prior (PDFNet-style)
+        # 主开关: 启用后将深度图作为额外输入
+        self.use_depth_prior = True  # 默认关闭
+
+        self.depth_prior_config = {
+            # 深度图路径设置 (相对于 data_root_dir 的父目录)
+            # 例如: data_root_dir = '/workspace/datasets/others/dis/DIS5K'
+            #       depth_root = '/workspace/datasets/others/dis/DIS5K-depth_da3'
+            'depth_root_suffix': '-depth_da3',  # 深度图根目录后缀，拼接在 task 后面
+
+            # 融合方式
+            'fusion_method': ['early', 'feature_level', 'attention'][1],
+            # early: RGB + Depth 在输入层 concat (4通道输入)
+            # feature_level: RGB 和 Depth 分别编码后特征级融合 (默认)
+            # attention: 使用注意力机制融合
+
+            # 深度编码器设置
+            'depth_encoder': ['shared', 'separate_light', 'separate_full'][0],
+            # shared: 与RGB共享backbone (PDFNet方式)
+            # separate_light: 独立的轻量编码器
+            # separate_full: 独立的完整backbone
+
+            # 特征融合设置
+            'fusion_levels': [0, 1, 2, 3],  # 在哪些层级进行融合 (0=x4最深, 3=x1最浅)
+            'fusion_op': ['add', 'concat', 'gate'][1],  # 融合操作
+        }
 
         # MODEL settings - inactive
         self.lat_blk = ['BasicLatBlk'][0]

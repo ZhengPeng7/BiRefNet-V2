@@ -91,11 +91,16 @@ class BiRefNetv2(
             )
         return (x1, x2, x3, x4), class_preds
 
-    def forward(self, x, gts=None, out_ref_type='im_gdt'):
+    def forward(self, x, gts=None, out_ref_type=None):
+        if out_ref_type is None:
+            out_ref_type = self.config.out_ref_type
+
         ########## Encoder ##########
         (x1, x2, x3, x4), class_preds = self.forward_enc(x)
+
         if self.config.squeeze_block:
             x4 = self.squeeze_module(x4)
+
         ########## Decoder ##########
         features = [x, x1, x2, x3, x4]
         if self.training and self.decoder.config.out_ref:

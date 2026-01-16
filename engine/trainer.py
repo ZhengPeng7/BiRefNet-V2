@@ -32,6 +32,7 @@ class Trainer:
         inputs = batch[0]
         gts = batch[1]
         class_labels = batch[2]
+
         self.optimizer.zero_grad()
         scaled_preds, class_preds_lst = self.model(
             inputs,
