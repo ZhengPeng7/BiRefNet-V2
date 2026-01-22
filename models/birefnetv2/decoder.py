@@ -134,8 +134,10 @@ class Decoder(nn.Module):
 
         # Inward reference modules (5 stages: for x4, x3, x2, x1, and final output)
         if self.config.dec_ipt:
+            compress_dim = getattr(self.config, 'dec_ipt_compress', None)
             ipt_blks = [
-                DBlock(ipt_blk_in_channels[i], ipt_blk_out_channels[min(i, len(ipt_blk_out_channels)-1)], inter_channels=ic)
+                DBlock(ipt_blk_in_channels[i], ipt_blk_out_channels[min(i, len(ipt_blk_out_channels)-1)],
+                       inter_channels=ic, compress_dim=compress_dim)
                 for i in range(5)
             ]
             if self.config.use_SGG:

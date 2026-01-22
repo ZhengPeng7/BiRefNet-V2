@@ -194,12 +194,25 @@ class SemanticallyGuidedGate2(nn.Module):
         return x_high_freq * gate
 
 
+class PatchEmbedding(nn.Module):
+    """Linear projection (1x1 conv) for compressing high-dim space-to-depth output."""
+    def __init__(self, in_channels, embed_dim, use_norm=True, use_act=True):
+        super().__init__()
+        self.proj = nn.Conv2d(in_channels, embed_dim, kernel_size=1, bias=not use_norm)
+        self.norm = build_norm_layer(embed_dim, config.norm) if use_norm else nn.Identity()
+        self.act = build_act_layer(config.act) if use_act else nn.Identity()
+
+    def forward(self, x):
+        return self.act(self.norm(self.proj(x)))
+
+
 class SimpleConvs(nn.Module):
     def __init__(
         self,
         in_channels: int,
         out_channels: int,
         inter_channels: int = 64,
+        compress_dim: int = None,
         use_norm: bool = True,
         use_act: bool = True,
     ) -> None:
@@ -207,6 +220,13 @@ class SimpleConvs(nn.Module):
 
         if inter_channels is None:
             inter_channels = min(in_channels, 64)
+
+        # Optional compression for high-dim inputs (e.g., overlapped space-to-depth)
+        if compress_dim and in_channels > compress_dim:
+            self.compress = PatchEmbedding(in_channels, compress_dim, use_norm, use_act)
+            in_channels = compress_dim
+        else:
+            self.compress = None
 
         layers = []
 
@@ -225,6 +245,8 @@ class SimpleConvs(nn.Module):
         self.blocks = nn.Sequential(*layers)
 
     def forward(self, x):
+        if self.compress is not None:
+            x = self.compress(x)
         return self.blocks(x)
 
 
