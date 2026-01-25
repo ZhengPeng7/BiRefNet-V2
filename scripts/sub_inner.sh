@@ -1,6 +1,6 @@
 #!/bin/bash
 devices=${1}
-N_RUNS=${2:-3}
+N_RUNS=${2:-1}
 task_name=${3:-$(basename "$(pwd)")}
 
 p2p_sc=/mnt/shared-storage-gpfs2/single-cell/zhengpeng
