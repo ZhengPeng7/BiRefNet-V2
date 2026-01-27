@@ -9,6 +9,7 @@ from losses.reg import ThrReg_loss
 from losses.cls import ClsLoss
 from losses.dice import DiceLoss
 from losses.focal import FocalLoss
+from losses.bc import BoundaryClosureLoss
 
 from configs.config import config
 
@@ -27,6 +28,7 @@ loss_name_to_class = {
     'ot': DynamicOTBoundaryLoss,  # Default, will be overridden by _create_ot_loss
     'dice': DiceLoss,
     'focal': FocalLoss,
+    'bc': BoundaryClosureLoss,
 }
 
 
@@ -86,7 +88,7 @@ class PixLoss(nn.Module):
         super(PixLoss, self).__init__()
         self.config = config
         self.lambdas_pix_last = self.config.lambdas_pix_last
-        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot'})
+        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot', 'bc'})
 
         self.criterions_last = {}
         for loss_name in self.lambdas_pix_last.keys():

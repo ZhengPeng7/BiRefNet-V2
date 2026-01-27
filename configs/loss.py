@@ -15,6 +15,7 @@ class ConfigLoss:
                 'reg': 100 * 0,
                 'cnt': 5 * 0,
                 'structure': 5 * 0,
+                'bc': 15 * 1,
             }
         else:
             self.lambdas_pix_last = {
@@ -27,6 +28,7 @@ class ConfigLoss:
                 'reg': 100 * 0,
                 'cnt': 5 * 0,
                 'structure': 5 * 0,
+                'bc': 15 * 0,
             }
 
         # Loss weights for classification losses
