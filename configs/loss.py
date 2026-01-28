@@ -7,7 +7,8 @@ class ConfigLoss:
                 'bce': 30 * 1,
                 'iou': 4 * 1,
                 'ssim': 400 * 1,
-                'ot': 300 * 1,
+                'bc': 15 * 1,
+                'ot': 300 * 0,
 
                 'iou_patch': 0.5 * 0,
                 'mae': 30 * 0,
@@ -15,20 +16,21 @@ class ConfigLoss:
                 'reg': 100 * 0,
                 'cnt': 5 * 0,
                 'structure': 5 * 0,
-                'bc': 15 * 1,
             }
         else:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,
                 'ssim': 10 * 1,
                 'iou': 0.5 * 0,
+                'bc': 15 * 0,
+                'ot': 300 * 0,
+
                 'iou_patch': 0.5 * 0,
                 'mae': 100 * 1,
                 'mse': 30 * 0,
                 'reg': 100 * 0,
                 'cnt': 5 * 0,
                 'structure': 5 * 0,
-                'bc': 15 * 0,
             }
 
         # Loss weights for classification losses

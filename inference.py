@@ -9,7 +9,7 @@ import torch
 
 from dataset import MyData
 from models.birefnetv2 import BiRefNetv2
-from utils import save_tensor_img, check_state_dict
+from utils import save_tensor_img, check_state_dict, pytorch_version_tuple
 from configs.config import config
 
 
@@ -138,7 +138,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if config.precisionHigh:
-        pytorch_version_tuple = tuple(map(int, torch.__version__.split('+')[0].split(".")[:3]))
         if pytorch_version_tuple < (2, 9, 0):
             torch.set_float32_matmul_precision('high')
         else:
