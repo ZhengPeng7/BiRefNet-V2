@@ -17,5 +17,6 @@ joblib
 ipykernel
 tensorboard
 
-huggingface-hub>0.25
+transformers
+huggingface-hub
 accelerate

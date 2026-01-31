@@ -5,7 +5,6 @@ class ConfigMisc:
     def __init__(self, base) -> None:
         # Callbacks - inactive
         self.verbose_eval = True
-        self.only_S_MAE = False
 
         # others
         self.device = [0, 'cpu'][0]     # .to(0) == .to('cuda:0')

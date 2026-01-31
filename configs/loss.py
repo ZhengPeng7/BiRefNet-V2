@@ -7,7 +7,7 @@ class ConfigLoss:
                 'bce': 30 * 1,
                 'iou': 4 * 1,
                 'ssim': 400 * 1,
-                'bc': 15 * 1,
+                'bc': 15 * 0,
                 'ot': 300 * 0,
 
                 'iou_patch': 0.5 * 0,
