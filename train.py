@@ -40,7 +40,7 @@ def main():
         if key != 'logger':
             args.logger.info(f"  {key}: {value}")
     args.logger.info(accelerator.state)
-    args.logger.info(f'backbone: {config.bb}, freeze_bb:, {config.freeze_bb}, batch size:, {config.batch_size}')
+    args.logger.info(f'backbone: {config.bb}, freeze_bb: {config.freeze_bb}, batch size: {config.batch_size}.')
 
     if accelerator.is_main_process:
         tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))
@@ -67,9 +67,10 @@ def main():
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
             state_dict = trainer.model.state_dict()
             torch.save(state_dict, os.path.join(args.ckpt_dir, 'epoch_{}.pth'.format(epoch)))
-        # Adapt loss weights for refinement
-        if epoch == args.epochs - config.more_refined_training_epoch and epoch < args.epochs:
-            trainer.pix_loss.adapt_losses_for_more_refined_training(ft_dict_scales=config.ft_dict_scales)
+        # Adapt loss weights for refined training
+        if epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
+            trainer.pix_loss.adapt_losses_for_refined_training(ft_dict_scales=config.ft_dict_scales)
+            args.logger.info(f'Refined training activated at epoch {epoch}. Loss weights: {trainer.pix_loss.lambdas_pix_last}')
 
     if accelerator.is_main_process and tb_writer:
         tb_writer.close()

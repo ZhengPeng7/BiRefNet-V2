@@ -73,7 +73,7 @@ class MyData(data.Dataset):
             set_image_paths = set([os.path.splitext(p.split(os.sep)[-1])[0] for p in self.image_paths])
             set_label_paths = set([os.path.splitext(p.split(os.sep)[-1])[0] for p in self.label_paths])
             print('Path diff:', set_image_paths - set_label_paths)
-            raise ValueError(f"There are different numbers of images ({len(self.label_paths)}) and labels ({len(self.image_paths)})")
+            raise ValueError(f"There are different numbers of images ({len(self.image_paths)}) and labels ({len(self.label_paths)})")
 
         if self.load_all:
             def load_single(image_path, label_path):
@@ -85,19 +85,18 @@ class MyData(data.Dataset):
             self.class_labels_loaded = []
             # for image_path, label_path in zip(self.image_paths, self.label_paths):
             if self.load_all_with_parallel:
-                if self.load_all_with_parallel:
-                    from joblib import Parallel, delayed
-                    results = Parallel(n_jobs=8, backend='threading')(
-                        delayed(load_single)(img_p, lbl_p)
-                        for img_p, lbl_p in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True)
-                    )
-                    for _image, _label, _cls in results:
-                        self.images_loaded.append(_image)
-                        self.labels_loaded.append(_label)
-                        self.class_labels_loaded.append(_cls)
+                from joblib import Parallel, delayed
+                results = Parallel(n_jobs=8, backend='threading')(
+                    delayed(load_single)(img_p, lbl_p)
+                    for img_p, lbl_p in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True)
+                )
+                for _image, _label, _cls in results:
+                    self.images_loaded.append(_image)
+                    self.labels_loaded.append(_label)
+                    self.class_labels_loaded.append(_cls)
             else:
                 for image_path, label_path in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True):
-                    _image, _label, _cls = load_single(self, image_path, label_path)
+                    _image, _label, _cls = load_single(image_path, label_path)
                     self.images_loaded.append(_image)
                     self.labels_loaded.append(_label)
                     self.class_labels_loaded.append(_cls)
@@ -209,4 +208,4 @@ def custom_collate_fn(batch):
     for image, label, class_label in batch:
         new_batch.append((transform_image(image), transform_label(label), class_label))
 
-    return data._utils.collate.default_collate(new_batch)
+    return data.default_collate(new_batch)

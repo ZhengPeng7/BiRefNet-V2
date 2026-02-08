@@ -21,4 +21,4 @@ for testset in ${testsets}; do
     python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE+S'
 done
 
-echo Evaluation started at $(date)
+echo Evaluation finished at $(date)

@@ -106,9 +106,9 @@ class PixLoss(nn.Module):
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
 
-    def adapt_losses_for_more_refined_training(self, ft_dict_scales={'iou': 1.0, 'ot': 1.0, 'ssim': 0.5}):
+    def adapt_losses_for_refined_training(self, ft_dict_scales):
         """
-        Adapt losses for more refined training in the last few epochs.
+        Adapt losses for refined training in the last few epochs.
         """
         for k in self.lambdas_pix_last:
             if k in ft_dict_scales:
@@ -121,14 +121,13 @@ class PixLoss(nn.Module):
         loss_dict = {}
 
         for idx_scaled_pred, pred_lvl in enumerate(scaled_preds):
-            lambda_loss = 1.0 if idx_scaled_pred == len(scaled_preds) - 1 else 1.0 * 1.0
             if pred_lvl.shape != gt.shape:
                 pred_lvl = nn.functional.interpolate(pred_lvl, size=gt.shape[2:], mode='bilinear', align_corners=True)
             pred_lvl = pred_lvl.sigmoid()
             for criterion_name, criterion in self.criterions_last.items():
                 if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds and self.lambdas_pix_last[criterion_name] > 0:
                     continue
-                _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * lambda_loss * pix_loss_lambda
+                _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
                 loss += _loss
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
 

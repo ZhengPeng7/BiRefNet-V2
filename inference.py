@@ -65,7 +65,8 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
         for future in save_futures:
             future.result()
 
-    save_executor.shutdown(wait=True)
+    if use_async_save:
+        save_executor.shutdown(wait=True)
     if model_training:
         model.train()
     return None
@@ -95,7 +96,7 @@ def main(args):
         elif args.resolution in ['config.size']:
             data_size = config.size
         else:
-            data_size = [int(l) for l in args.resolution.split('x')]
+            data_size = tuple(int(l) for l in args.resolution.split('x'))
     except Exception as e:
         print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
         # default as the config.size.
@@ -108,8 +109,9 @@ def main(args):
             batch_size=config.batch_size_valid, shuffle=False, num_workers=config.num_workers, pin_memory=True
         )
         for weights in weights_lst:
-            if int(weights.strip('.pth').split('epoch_')[-1]) % 1 != 0:
-                continue
+            # if int(weights.strip('.pth').split('epoch_')[-1]) % 1 != 0:
+            #     # Manually change 1 to another number to filter some checkpoints.
+            #     continue
             print('\tInferencing {}...'.format(weights))
             state_dict = torch.load(weights, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
@@ -118,7 +120,7 @@ def main(args):
             inference(
                 model, data_loader_test=data_loader_test, pred_root=args.pred_root,
                 method=('--'.join([w.rstrip('.pth') for w in weights.split(os.sep)[-2:]]) +
-                        (f"-reso_{'x'.join([str(s) for s in data_size])}" if data_size != (1024, 1024) else '')),
+                        (f"-reso_{'x'.join([str(s) for s in data_size])}" if data_size is not None and data_size != (1024, 1024) else '')),
                 testset=testset, device=config.device
             )
 
@@ -138,8 +140,5 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if config.precisionHigh:
-        if pytorch_version_tuple < (2, 9, 0):
-            torch.set_float32_matmul_precision('high')
-        else:
-            torch.backends.cuda.matmul.fp32_precision = "tf32"
+        torch.set_float32_matmul_precision('high')
     main(args)

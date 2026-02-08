@@ -122,28 +122,23 @@ class BiRefNetv2(
             if gts is not None:
                 out_ref = generate_gt_gdt(gts, kernel_size=5)
             else:
-                print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
-                exit()
+                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
         elif out_ref_type == 'gt_lap':
             if gts is not None:
                 lap = kornia.filters.laplacian(gts, kernel_size=5)
                 lap = torch.abs(lap)
                 out_ref = torch.tanh(lap)
             else:
-                print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
-                exit()
+                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
         elif out_ref_type == 'gt_sob':
             if gts is not None:
-                lap = kornia.filters.sobel(kornia.color.rgb_to_grayscale(x))
+                lap = kornia.filters.sobel(gts)
                 lap = torch.abs(lap)
                 out_ref = torch.tanh(lap)
             else:
-                print('out_ref_type is set to gt_gdt, but gts is None. Exit now!')
-                exit()
+                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
         else:
-            print('out_ref_type:', type(out_ref_type), out_ref_type)
-            print('Unknown out_ref_type: {:s}. Exit now!'.format(out_ref_type))
-            exit()
+            raise ValueError(f'out_ref_type is set to {out_ref_type}, but it is unknown.')
         return out_ref
 
     def complexity(self, input_size=None, verbose=True):

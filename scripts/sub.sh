@@ -6,10 +6,9 @@ N_RUNS=${3:-1}
 work_dir=${4:-$(pwd)}
 task_name=$(basename "${work_dir}")
 devices=$(seq -s, 0 $(( GPU_num - 1 )))
-rjob_name=rjob-p-${task_name}
+rjob_name=rjob-p-tr
 
 
-rjob delete ${rjob_name} || true
 rjob submit --name=${rjob_name} --gpu=${GPU_num} --memory=$(( GPU_num * 230000)) --cpu=$(( GPU_num * 21 )) \
     --charged-group=${group_GPU} --task-type=normal \
     --priority=9 --backoff_limit 5 \
