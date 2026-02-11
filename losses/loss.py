@@ -106,13 +106,13 @@ class PixLoss(nn.Module):
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
 
-    def adapt_losses_for_refined_training(self, ft_dict_scales):
+    def adapt_losses_for_refined_training(self, refine_last_dict_scales):
         """
         Adapt losses for refined training in the last few epochs.
         """
         for k in self.lambdas_pix_last:
-            if k in ft_dict_scales:
-                self.lambdas_pix_last[k] *= ft_dict_scales[k]
+            if k in refine_last_dict_scales:
+                self.lambdas_pix_last[k] *= refine_last_dict_scales[k]
             else:
                 self.lambdas_pix_last[k] = 0.0
 

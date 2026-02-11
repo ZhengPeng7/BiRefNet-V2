@@ -13,5 +13,5 @@ class ConfigTrain:
         self.epoch_st = 1
 
         # Fine-tuning strategy for last few epochs
-        self.refined_last_epochs = 5
-        self.ft_dict_scales = {'bce': 0, 'iou': 1.0, 'ot': 0, 'ssim': 0}
+        self.refined_last_epochs = 0
+        self.refine_last_dict_scales = {'bce': 0, 'iou': 1.0, 'ot': 0, 'ssim': 0}

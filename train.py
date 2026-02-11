@@ -68,8 +68,8 @@ def main():
             state_dict = trainer.model.state_dict()
             torch.save(state_dict, os.path.join(args.ckpt_dir, 'epoch_{}.pth'.format(epoch)))
         # Adapt loss weights for refined training
-        if epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
-            trainer.pix_loss.adapt_losses_for_refined_training(ft_dict_scales=config.ft_dict_scales)
+        if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
+            trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)
             args.logger.info(f'Refined training activated at epoch {epoch}. Loss weights: {trainer.pix_loss.lambdas_pix_last}')
 
     if accelerator.is_main_process and tb_writer:
