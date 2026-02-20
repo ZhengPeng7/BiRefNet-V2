@@ -16,7 +16,13 @@ class Config:
         self.compile = True
         self.precisionHigh = True
 
-        self.sys_home_dir = [os.path.expanduser('~'), '/workspace', '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][1]
+        # Project-level path settings (auto-detect platform by file path)
+        platform = 'runpod' if os.path.abspath(__file__).startswith('/workspace') else 'H'
+        platform_index = ['runpod', 'H'].index(platform)
+        self.sys_home_dir = [
+            '/workspace',
+            '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'
+        ][platform_index]
         self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/others/dis')
 
         for sub_cfg_cls in (ConfigTask, ConfigData, ConfigModel, ConfigTrain, ConfigLoss, ConfigMisc):
