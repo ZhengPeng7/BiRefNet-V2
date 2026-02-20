@@ -6,8 +6,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from configs.config import config
-
 
 def _init_weights(m):
     if isinstance(m, nn.Linear):
@@ -49,10 +47,11 @@ class Mlp(nn.Module):
 
 
 class Attention(nn.Module):
-    def __init__(self, dim, num_heads=8, qkv_bias=False, qk_scale=None, attn_drop=0., proj_drop=0., sr_ratio=1):
+    def __init__(self, dim, num_heads=8, qkv_bias=False, qk_scale=None, attn_drop=0., proj_drop=0., sr_ratio=1, sdpa_enabled=True):
         super().__init__()
         assert dim % num_heads == 0, f"dim {dim} should be divided by num_heads {num_heads}."
 
+        self.sdpa_enabled = sdpa_enabled
         self.dim = dim
         self.num_heads = num_heads
         head_dim = dim // num_heads
@@ -85,7 +84,7 @@ class Attention(nn.Module):
             kv = self.kv(x).reshape(B, -1, 2, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
         k, v = kv[0], kv[1]
 
-        if config.SDPA_enabled:
+        if self.sdpa_enabled:
             x = F.scaled_dot_product_attention(
                 q, k, v,
                 attn_mask=None, dropout_p=self.attn_drop_prob, is_causal=False

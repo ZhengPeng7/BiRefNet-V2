@@ -5,8 +5,6 @@ import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
 from timm.layers import DropPath, to_2tuple, trunc_normal_
 
-from configs.config import config
-
 
 class Mlp(nn.Module):
     def __init__(self, in_features, hidden_features=None, out_features=None, act_layer=nn.GELU, drop=0.):
@@ -42,10 +40,11 @@ def window_reverse(windows, window_size, H, W):
 
 
 class WindowAttention(nn.Module):
-    def __init__(self, dim, window_size, num_heads, qkv_bias=True, qk_scale=None, attn_drop=0., proj_drop=0., sdpa_backend='auto'):
+    def __init__(self, dim, window_size, num_heads, qkv_bias=True, qk_scale=None, attn_drop=0., proj_drop=0., sdpa_backend='auto', sdpa_enabled=True):
 
         super().__init__()
         self.sdpa_backend = sdpa_backend
+        self.sdpa_enabled = sdpa_enabled
         self.dim = dim
         self.window_size = window_size
         self.num_heads = num_heads
@@ -87,7 +86,7 @@ class WindowAttention(nn.Module):
         if mask is not None:
             mask = mask.to(dtype=q.dtype).unsqueeze(1)
 
-        if config.SDPA_enabled:
+        if self.sdpa_enabled:
             attn_mask = relative_position_bias
             if mask is not None:
                 attn_mask = attn_mask + mask
@@ -119,19 +118,21 @@ class WindowAttention(nn.Module):
 class SwinTransformerBlock(nn.Module):
     def __init__(self, dim, num_heads, window_size=7, shift_size=0,
                  mlp_ratio=4., qkv_bias=True, qk_scale=None, drop=0., attn_drop=0., drop_path=0.,
-                 act_layer=nn.GELU, norm_layer=nn.LayerNorm):
+                 act_layer=nn.GELU, norm_layer=nn.LayerNorm, sdpa_enabled=True):
         super().__init__()
         self.dim = dim
         self.num_heads = num_heads
         self.window_size = window_size
         self.shift_size = shift_size
         self.mlp_ratio = mlp_ratio
+        self.sdpa_enabled = sdpa_enabled
         assert 0 <= self.shift_size < self.window_size, "shift_size must in 0-window_size"
 
         self.norm1 = norm_layer(dim)
         self.attn = WindowAttention(
             dim, window_size=to_2tuple(self.window_size), num_heads=num_heads,
-            qkv_bias=qkv_bias, qk_scale=qk_scale, attn_drop=attn_drop, proj_drop=drop)
+            qkv_bias=qkv_bias, qk_scale=qk_scale, attn_drop=attn_drop, proj_drop=drop,
+            sdpa_enabled=sdpa_enabled)
 
         self.drop_path = DropPath(drop_path) if drop_path > 0. else nn.Identity()
         self.norm2 = norm_layer(dim)
@@ -158,7 +159,7 @@ class SwinTransformerBlock(nn.Module):
 
         if self.shift_size > 0:
             shifted_x = torch.roll(x, shifts=(-self.shift_size, -self.shift_size), dims=(1, 2))
-            if config.SDPA_enabled:
+            if self.sdpa_enabled:
                 B = x.size(0)
                 nW, N = mask_matrix.size(0), mask_matrix.size(1)
                 attn_mask = mask_matrix.unsqueeze(0).expand(B, nW, N, N).reshape(B * nW, N, N)

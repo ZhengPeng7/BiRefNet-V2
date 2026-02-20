@@ -15,7 +15,6 @@ class Config:
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2]
         self.compile = True
         self.precisionHigh = True
-        self.SDPA_enabled = True
 
         self.sys_home_dir = [os.path.expanduser('~'), '/workspace', '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'][1]
         self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/others/dis')
