@@ -25,7 +25,7 @@ loss_name_to_class = {
     'cnt': ContourLoss,
     'structure': StructureLoss,
     'cls': ClsLoss,
-    'ot': DynamicOTBoundaryLoss,  # Default, will be overridden by _create_ot_loss
+    'ot': DynamicOTBoundaryLoss,
     'dice': DiceLoss,
     'focal': FocalLoss,
     'bc': BoundaryClosureLoss,
@@ -33,7 +33,6 @@ loss_name_to_class = {
 
 
 def _create_ot_loss(cfg):
-    """Create OT loss with config-based parameters."""
     ot_cfg = getattr(cfg, 'ot_config', {})
     variant = ot_cfg.get('variant', 'boundary')
     use_multi_scale = ot_cfg.get('multi_scale', False)
@@ -81,35 +80,25 @@ def _create_ot_loss(cfg):
 
 
 class PixLoss(nn.Module):
-    """
-    Pixel loss for each map output.
-    """
     def __init__(self):
-        super(PixLoss, self).__init__()
-        self.config = config
-        self.lambdas_pix_last = self.config.lambdas_pix_last
+        super().__init__()
+        self.lambdas_pix_last = config.lambdas_pix_last
         self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot', 'bc'})
 
         self.criterions_last = {}
-        for loss_name in self.lambdas_pix_last.keys():
-            if self.lambdas_pix_last.get(loss_name, 0) > 0:
+        for loss_name, weight in self.lambdas_pix_last.items():
+            if weight > 0:
                 if loss_name == 'ot':
-                    self.criterions_last[loss_name] = _create_ot_loss(self.config)
+                    self.criterions_last[loss_name] = _create_ot_loss(config)
                 else:
                     self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
 
     def step(self, current_step, total_steps):
-        """
-        Forward the step call to any sub-loss that supports it (e.g., DynamicOTBoundaryLoss).
-        """
         for criterion_name, criterion in self.criterions_last.items():
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
 
     def adapt_losses_for_refined_training(self, refine_last_dict_scales):
-        """
-        Adapt losses for refined training in the last few epochs.
-        """
         for k in self.lambdas_pix_last:
             if k in refine_last_dict_scales:
                 self.lambdas_pix_last[k] *= refine_last_dict_scales[k]
@@ -136,11 +125,7 @@ class PixLoss(nn.Module):
 
 class CompositeLoss(nn.Module):
     def __init__(self, loss_dict):
-        """
-        Args:
-            loss_dict: {'loss_name': (loss_module, weight)}
-        """
-        super(CompositeLoss, self).__init__()
+        super().__init__()
         self.weights = {}
         self.losses = nn.ModuleDict()
 

@@ -6,8 +6,7 @@ import cv2
 from PIL import Image
 from tqdm import tqdm
 from scipy.ndimage import convolve, distance_transform_edt as bwdist
-from skimage.morphology import skeletonize
-from skimage.morphology import disk
+from skimage.morphology import skeletonize, disk
 from skimage.measure import label
 
 from utils.data import load_images_parallel
@@ -16,77 +15,53 @@ from utils.data import load_images_parallel
 _EPS = np.spacing(1)
 _TYPE = np.float64
 
+_METRIC_CLASSES = {
+    'E': 'EMeasure', 'S': 'SMeasure', 'F': 'FMeasure',
+    'MAE': 'MAEMeasure', 'MSE': 'MSEMeasure', 'WF': 'WeightedFMeasure',
+    'HCE': 'HCEMeasure', 'MBA': 'MBAMeasure', 'BIoU': 'BIoUMeasure',
+}
+
+
+def _create_measures(metrics):
+    return {key: globals()[cls_name]() for key, cls_name in _METRIC_CLASSES.items() if key in metrics}
+
+
+def _load_skeleton(gt_path, gt_ary):
+    ske_path = gt_path.replace('/gt/', '/ske/')
+    if os.path.exists(ske_path):
+        ske_ary = cv2.imread(ske_path, cv2.IMREAD_GRAYSCALE)
+        return ske_ary > 128
+    ske_ary = skeletonize(gt_ary > 128)
+    ske_save_dir = os.path.join(*ske_path.split(os.sep)[:-1])
+    if ske_path[0] == os.sep:
+        ske_save_dir = os.sep + ske_save_dir
+    os.makedirs(ske_save_dir, exist_ok=True)
+    cv2.imwrite(ske_path, ske_ary.astype(np.uint8) * 255)
+    return ske_ary
+
 
 def process_metrics_single(data, measures, metrics):
     gt_ary = data['gt']
     pred_ary = data['pred']
-    gt_path = data['gt_path']
 
-    if 'E' in metrics:
-        measures['E'].step(pred=pred_ary, gt=gt_ary)
-    if 'S' in metrics:
-        measures['S'].step(pred=pred_ary, gt=gt_ary)
-    if 'F' in metrics:
-        measures['F'].step(pred=pred_ary, gt=gt_ary)
-    if 'MAE' in metrics:
-        measures['MAE'].step(pred=pred_ary, gt=gt_ary)
-    if 'MSE' in metrics:
-        measures['MSE'].step(pred=pred_ary, gt=gt_ary)
-    if 'WF' in metrics:
-        measures['WF'].step(pred=pred_ary, gt=gt_ary)
+    for key in ('E', 'S', 'F', 'MAE', 'MSE', 'WF', 'MBA', 'BIoU'):
+        if key in metrics:
+            measures[key].step(pred=pred_ary, gt=gt_ary)
     if 'HCE' in metrics:
-        # HCE needs skeleton ground truth
-        ske_path = gt_path.replace('/gt/', '/ske/')
-        if os.path.exists(ske_path):
-            ske_ary = cv2.imread(ske_path, cv2.IMREAD_GRAYSCALE)
-            ske_ary = ske_ary > 128
-        else:
-            ske_ary = skeletonize(gt_ary > 128)
-            ske_save_dir = os.path.join(*ske_path.split(os.sep)[:-1])
-            if ske_path[0] == os.sep:
-                ske_save_dir = os.sep + ske_save_dir
-            os.makedirs(ske_save_dir, exist_ok=True)
-            cv2.imwrite(ske_path, ske_ary.astype(np.uint8) * 255)
+        ske_ary = _load_skeleton(data['gt_path'], gt_ary)
         measures['HCE'].step(pred=pred_ary, gt=gt_ary, gt_ske=ske_ary)
-    if 'MBA' in metrics:
-        measures['MBA'].step(pred=pred_ary, gt=gt_ary)
-    if 'BIoU' in metrics:
-        measures['BIoU'].step(pred=pred_ary, gt=gt_ary)
     return measures
 
 
 def process_with_measures(args_list):
-    """Create independent measure objects for parallel processing."""
     data, metrics = args_list
-
-    # Create temporary measures object
-    temp_measures = {}
-    if 'E' in metrics:
-        temp_measures['E'] = EMeasure()
-    if 'S' in metrics:
-        temp_measures['S'] = SMeasure()
-    if 'F' in metrics:
-        temp_measures['F'] = FMeasure()
-    if 'MAE' in metrics:
-        temp_measures['MAE'] = MAEMeasure()
-    if 'MSE' in metrics:
-        temp_measures['MSE'] = MSEMeasure()
-    if 'WF' in metrics:
-        temp_measures['WF'] = WeightedFMeasure()
-    if 'HCE' in metrics:
-        temp_measures['HCE'] = HCEMeasure()
-    if 'MBA' in metrics:
-        temp_measures['MBA'] = MBAMeasure()
-    if 'BIoU' in metrics:
-        temp_measures['BIoU'] = BIoUMeasure()
-
+    temp_measures = _create_measures(metrics)
     process_metrics_single(data, temp_measures, metrics)
     return temp_measures
 
 
 def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10):
     if num_workers:
-        # parallel computation
         num_workers = min(8, len(image_data))
         args_list = [(data, metrics) for data in image_data]
 
@@ -96,12 +71,10 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
             else:
                 results = list(executor.map(process_with_measures, args_list))
 
-        # Merge results into main measures
         for temp_measures in results:
             if temp_measures is not None:
                 for metric_name in metrics:
                     if metric_name in measures and metric_name in temp_measures:
-                        # Directly merge the lists of each metric
                         if hasattr(measures[metric_name], 'sms'):
                             measures[metric_name].sms.extend(temp_measures[metric_name].sms)
                         if hasattr(measures[metric_name], 'maes'):
@@ -129,7 +102,6 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
                         if hasattr(measures[metric_name], 'bious'):
                             measures[metric_name].bious.extend(temp_measures[metric_name].bious)
     else:
-        # serial processing
         iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
 
         for data in iterator:
@@ -155,25 +127,7 @@ def collect_results(measures, metrics):
 def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE'], verbose=False, num_workers=8):
     start_time = time.time()
 
-    measures = {}
-    if 'E' in metrics:
-        measures['E'] = EMeasure()
-    if 'S' in metrics:
-        measures['S'] = SMeasure()
-    if 'F' in metrics:
-        measures['F'] = FMeasure()
-    if 'MAE' in metrics:
-        measures['MAE'] = MAEMeasure()
-    if 'MSE' in metrics:
-        measures['MSE'] = MSEMeasure()
-    if 'WF' in metrics:
-        measures['WF'] = WeightedFMeasure()
-    if 'HCE' in metrics:
-        measures['HCE'] = HCEMeasure()
-    if 'MBA' in metrics:
-        measures['MBA'] = MBAMeasure()
-    if 'BIoU' in metrics:
-        measures['BIoU'] = BIoUMeasure()
+    measures = _create_measures(metrics)
 
     if isinstance(gt_paths, list) and isinstance(pred_paths, list):
         assert len(gt_paths) == len(pred_paths)
@@ -193,18 +147,18 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
         measures = process_metrics_batch(image_data, measures, metrics, verbose, num_workers)
     else:
+        valid_extensions = ('.png', '.jpg', '.PNG', '.JPG', '.JPEG')
         iterator = tqdm(range(len(gt_paths)), total=len(gt_paths), desc="Loading images and computing metrics", dynamic_ncols=True) if verbose else range(len(gt_paths))
 
         for idx_sample in iterator:
             gt = gt_paths[idx_sample]
             pred = pred_paths[idx_sample]
 
-            pred = pred[:-4] + '.png'
-            valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
+            pred_base = os.path.splitext(pred)[0]
             file_exists = False
             for ext in valid_extensions:
-                if os.path.exists(pred[:-4] + ext):
-                    pred = pred[:-4] + ext
+                if os.path.exists(pred_base + ext):
+                    pred = pred_base + ext
                     file_exists = True
                     break
 
@@ -220,35 +174,8 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
             pred_ary = cv2.resize(pred_ary, (gt_ary.shape[1], gt_ary.shape[0]))
 
-            if 'E' in metrics:
-                measures['E'].step(pred=pred_ary, gt=gt_ary)
-            if 'S' in metrics:
-                measures['S'].step(pred=pred_ary, gt=gt_ary)
-            if 'F' in metrics:
-                measures['F'].step(pred=pred_ary, gt=gt_ary)
-            if 'MAE' in metrics:
-                measures['MAE'].step(pred=pred_ary, gt=gt_ary)
-            if 'MSE' in metrics:
-                measures['MSE'].step(pred=pred_ary, gt=gt_ary)
-            if 'WF' in metrics:
-                measures['WF'].step(pred=pred_ary, gt=gt_ary)
-            if 'HCE' in metrics:
-                ske_path = gt.replace('/gt/', '/ske/')
-                if os.path.exists(ske_path):
-                    ske_ary = cv2.imread(ske_path, cv2.IMREAD_GRAYSCALE)
-                    ske_ary = ske_ary > 128
-                else:
-                    ske_ary = skeletonize(gt_ary > 128)
-                    ske_save_dir = os.path.join(*ske_path.split(os.sep)[:-1])
-                    if ske_path[0] == os.sep:
-                        ske_save_dir = os.sep + ske_save_dir
-                    os.makedirs(ske_save_dir, exist_ok=True)
-                    cv2.imwrite(ske_path, ske_ary.astype(np.uint8) * 255)
-                measures['HCE'].step(pred=pred_ary, gt=gt_ary, gt_ske=ske_ary)
-            if 'MBA' in metrics:
-                measures['MBA'].step(pred=pred_ary, gt=gt_ary)
-            if 'BIoU' in metrics:
-                measures['BIoU'].step(pred=pred_ary, gt=gt_ary)
+            data = {'gt': gt_ary, 'pred': pred_ary, 'gt_path': gt}
+            process_metrics_single(data, measures, metrics)
 
     results = collect_results(measures, metrics)
 
@@ -259,8 +186,6 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
     return results
 
-
-## >>>>>>>>>>>> Definitions of metrics:
 
 def _prepare_data(pred: np.ndarray, gt: np.ndarray) -> tuple:
     gt = gt > 128
@@ -338,13 +263,10 @@ class MAEMeasure:
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
         pred, gt = _prepare_data(pred, gt)
-
-        mae = self.cal_mae(pred, gt)
-        self.maes.append(mae)
+        self.maes.append(self.cal_mae(pred, gt))
 
     def cal_mae(self, pred: np.ndarray, gt: np.ndarray) -> float:
-        mae = np.mean(np.abs(pred - gt))
-        return mae
+        return np.mean(np.abs(pred - gt))
 
     def get_results(self) -> dict:
         mae = np.mean(np.array(self.maes, _TYPE))
@@ -357,13 +279,10 @@ class MSEMeasure:
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
         pred, gt = _prepare_data(pred, gt)
-
-        mse = self.cal_mse(pred, gt)
-        self.mses.append(mse)
+        self.mses.append(self.cal_mse(pred, gt))
 
     def cal_mse(self, pred: np.ndarray, gt: np.ndarray) -> float:
-        mse = np.mean((pred - gt) ** 2)
-        return mse
+        return np.mean((pred - gt) ** 2)
 
     def get_results(self) -> dict:
         mse = np.mean(np.array(self.mses, _TYPE))
@@ -377,9 +296,7 @@ class SMeasure:
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
         pred, gt = _prepare_data(pred=pred, gt=gt)
-
-        sm = self.cal_sm(pred, gt)
-        self.sms.append(sm)
+        self.sms.append(self.cal_sm(pred, gt))
 
     def cal_sm(self, pred: np.ndarray, gt: np.ndarray) -> float:
         y = np.mean(gt)
@@ -468,7 +385,7 @@ class SMeasure:
 
         if alpha != 0:
             score = alpha / (beta + _EPS)
-        elif alpha == 0 and beta == 0:
+        elif beta == 0:
             score = 1
         else:
             score = 0
@@ -607,44 +524,29 @@ class WeightedFMeasure:
         self.weighted_fms.append(wfm)
 
     def cal_wfm(self, pred: np.ndarray, gt: np.ndarray) -> float:
-        # [Dst,IDXT] = bwdist(dGT);
         Dst, Idxt = bwdist(gt == 0, return_indices=True)
 
-        # %Pixel dependency
-        # E = abs(FG-dGT);
         E = np.abs(pred - gt)
         Et = np.copy(E)
         Et[gt == 0] = Et[Idxt[0][gt == 0], Idxt[1][gt == 0]]
 
-        # K = fspecial('gaussian',7,5);
-        # EA = imfilter(Et,K);
         K = self.matlab_style_gauss2D((7, 7), sigma=5)
         EA = convolve(Et, weights=K, mode="constant", cval=0)
-        # MIN_E_EA = E;
-        # MIN_E_EA(GT & EA<E) = EA(GT & EA<E);
         MIN_E_EA = np.where(gt & (EA < E), EA, E)
 
-        # %Pixel importance
         B = np.where(gt == 0, 2 - np.exp(np.log(0.5) / 5 * Dst), np.ones_like(gt))
         Ew = MIN_E_EA * B
 
         TPw = np.sum(gt) - np.sum(Ew[gt == 1])
         FPw = np.sum(Ew[gt == 0])
 
-
         R = 1 - np.mean(Ew[gt == 1])
         P = TPw / (TPw + FPw + _EPS)
-
-        # % Q = (1+Beta^2)*(R*P)./(eps+R+(Beta.*P));
         Q = (1 + self.beta) * R * P / (R + self.beta * P + _EPS)
 
         return Q
 
     def matlab_style_gauss2D(self, shape: tuple = (7, 7), sigma: int = 5) -> np.ndarray:
-        """
-        2D gaussian mask - should give the same result as MATLAB's
-        fspecial('gaussian',[shape],[sigma])
-        """
         m, n = [(ss - 1) / 2 for ss in shape]
         y, x = np.ogrid[-m: m + 1, -n: n + 1]
         h = np.exp(-(x * x + y * y) / (2 * sigma * sigma))
@@ -664,10 +566,7 @@ class HCEMeasure:
         self.hces = []
 
     def step(self, pred: np.ndarray, gt: np.ndarray, gt_ske):
-        # pred, gt = _prepare_data(pred, gt)
-
-        hce = self.cal_hce(pred, gt, gt_ske)
-        self.hces.append(hce)
+        self.hces.append(self.cal_hce(pred, gt, gt_ske))
 
     def get_results(self) -> dict:
         hce = np.mean(np.array(self.hces, _TYPE))
@@ -675,59 +574,45 @@ class HCEMeasure:
 
 
     def cal_hce(self, pred: np.ndarray, gt: np.ndarray, gt_ske: np.ndarray, relax=5, epsilon=2.0) -> float:
-        # Binarize gt
-        if(len(gt.shape)>2):
+        if len(gt.shape) > 2:
             gt = gt[:, :, 0]
+        gt = (gt > 128).astype(np.uint8)
 
-        epsilon_gt = 128#(np.amin(gt)+np.amax(gt))/2.0
-        gt = (gt>epsilon_gt).astype(np.uint8)
-
-        # Binarize pred
-        if(len(pred.shape)>2):
+        if len(pred.shape) > 2:
             pred = pred[:, :, 0]
-        epsilon_pred = 128#(np.amin(pred)+np.amax(pred))/2.0
-        pred = (pred>epsilon_pred).astype(np.uint8)
+        pred = (pred > 128).astype(np.uint8)
 
         Union = np.logical_or(gt, pred)
         TP = np.logical_and(gt, pred)
         FP = pred - TP
         FN = gt - TP
 
-        # relax the Union of gt and pred
-        Union_erode = Union.copy()
-        Union_erode = cv2.erode(Union_erode.astype(np.uint8), disk(1), iterations=relax)
+        Union_erode = cv2.erode(Union.astype(np.uint8), disk(1), iterations=relax)
 
         # --- get the relaxed False Positive regions for computing the human efforts in correcting them ---
         FP_ = np.logical_and(FP, Union_erode) # get the relaxed FP
-        for i in range(0, relax):
+        for _ in range(relax):
             FP_ = cv2.dilate(FP_.astype(np.uint8), disk(1))
             FP_ = np.logical_and(FP_, 1-np.logical_or(TP, FN))
         FP_ = np.logical_and(FP, FP_)
 
         # --- get the relaxed False Negative regions for computing the human efforts in correcting them ---
         FN_ = np.logical_and(FN, Union_erode) # preserve the structural components of FN
-        ## recover the FN, where pixels are not close to the TP borders
-        for i in range(0, relax):
+        for _ in range(relax):
             FN_ = cv2.dilate(FN_.astype(np.uint8), disk(1))
             FN_ = np.logical_and(FN_, 1-np.logical_or(TP, FP))
         FN_ = np.logical_and(FN, FN_)
         FN_ = np.logical_or(FN_, np.logical_xor(gt_ske, np.logical_and(TP, gt_ske))) # preserve the structural components of FN
 
-        ## 2. =============Find exact polygon control points and independent regions==============
-        ## find contours from FP_
-        ctrs_FP, hier_FP = cv2.findContours(FP_.astype(np.uint8), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
-        ## find control points and independent regions for human correction
-        bdies_FP, indep_cnt_FP = self.filter_bdy_cond(ctrs_FP, FP_, np.logical_or(TP,FN_))
-        ## find contours from FN_
-        ctrs_FN, hier_FN = cv2.findContours(FN_.astype(np.uint8), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
-        ## find control points and independent regions for human correction
+        ctrs_FP, _ = cv2.findContours(FP_.astype(np.uint8), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
+        bdies_FP, indep_cnt_FP = self.filter_bdy_cond(ctrs_FP, FP_, np.logical_or(TP, FN_))
+        ctrs_FN, _ = cv2.findContours(FN_.astype(np.uint8), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
         bdies_FN, indep_cnt_FN = self.filter_bdy_cond(ctrs_FN, FN_, 1-np.logical_or(np.logical_or(TP, FP_), FN_))
 
-        poly_FP, poly_FP_len, poly_FP_point_cnt = self.approximate_RDP(bdies_FP, epsilon=epsilon)
-        poly_FN, poly_FN_len, poly_FN_point_cnt = self.approximate_RDP(bdies_FN, epsilon=epsilon)
+        _, _, poly_FP_point_cnt = self.approximate_RDP(bdies_FP, epsilon=epsilon)
+        _, _, poly_FN_point_cnt = self.approximate_RDP(bdies_FN, epsilon=epsilon)
 
-        # FP_points+FP_indep+FN_points+FN_indep
-        return poly_FP_point_cnt+indep_cnt_FP+poly_FN_point_cnt+indep_cnt_FN
+        return poly_FP_point_cnt + indep_cnt_FP + poly_FN_point_cnt + indep_cnt_FN
 
     def filter_bdy_cond(self, bdy_, mask, cond):
 
@@ -738,63 +623,46 @@ class HCEMeasure:
         indep[0] = 0 # 0 indicate the background region
 
         boundaries = []
-        h,w = cond.shape[0:2]
+        h, w = cond.shape[:2]
         ind_map = np.zeros((h, w))
-        indep_cnt = 0
 
-        for i in range(0, len(bdy_)):
+        for i in range(len(bdy_)):
             tmp_bdies = []
             tmp_bdy = []
-            for j in range(0, bdy_[i].shape[0]):
-                r, c = bdy_[i][j,0,1],bdy_[i][j,0,0]
+            for j in range(bdy_[i].shape[0]):
+                r, c = bdy_[i][j, 0, 1], bdy_[i][j, 0, 0]
 
-                if(np.sum(cond[r, c])==0 or ind_map[r, c]!=0):
-                    if(len(tmp_bdy)>0):
+                if np.sum(cond[r, c]) == 0 or ind_map[r, c] != 0:
+                    if tmp_bdy:
                         tmp_bdies.append(tmp_bdy)
                         tmp_bdy = []
                     continue
                 tmp_bdy.append([c, r])
-                ind_map[r, c] =  ind_map[r, c] + 1
-                indep[labels[r, c]] = 0 # indicates part of the boundary of this region needs human correction
-            if(len(tmp_bdy)>0):
+                ind_map[r, c] += 1
+                indep[labels[r, c]] = 0
+            if tmp_bdy:
                 tmp_bdies.append(tmp_bdy)
 
-            # check if the first and the last boundaries are connected
-            # if yes, invert the first boundary and attach it after the last boundary
-            if(len(tmp_bdies)>1):
+            # Check if first and last boundaries are connected; if so, merge them
+            if len(tmp_bdies) > 1:
                 first_x, first_y = tmp_bdies[0][0]
                 last_x, last_y = tmp_bdies[-1][-1]
-                if((abs(first_x-last_x)==1 and first_y==last_y) or
-                (first_x==last_x and abs(first_y-last_y)==1) or
-                (abs(first_x-last_x)==1 and abs(first_y-last_y)==1)
-                ):
+                if (abs(first_x - last_x) <= 1 and abs(first_y - last_y) <= 1 and
+                        (first_x != last_x or first_y != last_y)):
                     tmp_bdies[-1].extend(tmp_bdies[0][::-1])
                     del tmp_bdies[0]
 
-            for k in range(0, len(tmp_bdies)):
-                tmp_bdies[k] =  np.array(tmp_bdies[k])[:, np.newaxis, :]
-            if(len(tmp_bdies)>0):
+            for k in range(len(tmp_bdies)):
+                tmp_bdies[k] = np.array(tmp_bdies[k])[:, np.newaxis, :]
+            if tmp_bdies:
                 boundaries.extend(tmp_bdies)
 
         return boundaries, np.sum(indep)
 
-    # this function approximate each boundary by DP algorithm
-    # https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
     def approximate_RDP(self, boundaries, epsilon=1.0):
-
-        boundaries_ = []
-        boundaries_len_ = []
-        pixel_cnt_ = 0
-
-        # polygon approximate of each boundary
-        for i in range(0, len(boundaries)):
-            boundaries_.append(cv2.approxPolyDP(boundaries[i], epsilon, False))
-
-        # count the control points number of each boundary and the total control points number of all the boundaries
-        for i in range(0, len(boundaries_)):
-            boundaries_len_.append(len(boundaries_[i]))
-            pixel_cnt_ = pixel_cnt_ + len(boundaries_[i])
-
+        boundaries_ = [cv2.approxPolyDP(b, epsilon, False) for b in boundaries]
+        boundaries_len_ = [len(b) for b in boundaries_]
+        pixel_cnt_ = sum(boundaries_len_)
         return boundaries_, boundaries_len_, pixel_cnt_
 
 
@@ -806,8 +674,6 @@ class MBAMeasure:
         self.all_max = 0
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
-        # pred, gt = _prepare_data(pred, gt)
-
         refined = gt.copy()
 
         rmin = cmin = 0
@@ -817,12 +683,11 @@ class MBAMeasure:
         self.all_w += cmax
         self.all_max += max(rmax, cmax)
 
-        refined_h, refined_w = refined.shape
-        if refined_h != cmax:
+        if refined.shape[0] != cmax:
             refined = np.array(Image.fromarray(pred).resize((cmax, rmax), Image.BILINEAR))
 
-        if not(gt.sum() < 32*32):
-            if not((cmax==cmin) or (rmax==rmin)):
+        if gt.sum() >= 32 * 32:
+            if cmax != cmin and rmax != rmin:
                 class_refined_prob = np.array(Image.fromarray(pred).resize((cmax-cmin, rmax-rmin), Image.BILINEAR))
                 refined[rmin:rmax, cmin:cmax] = class_refined_prob
 
@@ -836,11 +701,6 @@ class MBAMeasure:
         return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius*2+1, radius*2+1))
 
     def cal_ba(self, pred: np.ndarray, gt: np.ndarray) -> np.ndarray:
-        """
-        Calculate the mean absolute error.
-
-        :return: ba
-        """
 
         gt = gt.astype(np.uint8)
         pred = pred.astype(np.uint8)
@@ -862,8 +722,8 @@ class MBAMeasure:
             gt_in_bound = gt[boundary_region]
             pred_in_bound = pred[boundary_region]
 
-            num_edge_pixels = (boundary_region).sum()
-            num_pred_gd_pix = ((gt_in_bound) * (pred_in_bound) + (1-gt_in_bound) * (1-pred_in_bound)).sum()
+            num_edge_pixels = boundary_region.sum()
+            num_pred_gd_pix = (gt_in_bound * pred_in_bound + (1 - gt_in_bound) * (1 - pred_in_bound)).sum()
 
             pred_acc[i] = num_pred_gd_pix / num_edge_pixels
 
@@ -883,9 +743,7 @@ class BIoUMeasure:
     def mask_to_boundary(self, mask):
         h, w = mask.shape
         img_diag = np.sqrt(h ** 2 + w ** 2)
-        dilation = int(round(self.dilation_ratio * img_diag))
-        if dilation < 1:
-            dilation = 1
+        dilation = max(1, int(round(self.dilation_ratio * img_diag)))
         # Pad image so mask truncated by the image border is also considered as boundary.
         new_mask = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
         kernel = np.ones((3, 3), dtype=np.uint8)
@@ -896,9 +754,7 @@ class BIoUMeasure:
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
         pred, gt = _prepare_data(pred, gt)
-
-        bious = self.cal_biou(pred=pred, gt=gt)
-        self.bious.append(bious)
+        self.bious.append(self.cal_biou(pred=pred, gt=gt))
 
     def cal_biou(self, pred, gt):
         pred = (pred * 255).astype(np.uint8)
@@ -908,16 +764,13 @@ class BIoUMeasure:
         gt = gt > 128
 
         bins = np.linspace(0, 256, 257)
-        fg_hist, _ = np.histogram(pred[gt], bins=bins) # ture positive
-        bg_hist, _ = np.histogram(pred[~gt], bins=bins) # false positive
+        fg_hist, _ = np.histogram(pred[gt], bins=bins)
+        bg_hist, _ = np.histogram(pred[~gt], bins=bins)
         fg_w_thrs = np.cumsum(np.flip(fg_hist), axis=0)
         bg_w_thrs = np.cumsum(np.flip(bg_hist), axis=0)
-        TPs = fg_w_thrs
-        Ps = fg_w_thrs + bg_w_thrs # positives
-        Ps[Ps == 0] = 1
         T = max(np.count_nonzero(gt), 1)
 
-        ious = TPs / (T + bg_w_thrs)
+        ious = fg_w_thrs / (T + bg_w_thrs)
         return ious
 
     def get_results(self) -> dict:
@@ -927,7 +780,7 @@ class BIoUMeasure:
 
 def sort_and_round_scores(task, scores, r=3):
     em, sm, fm, mae, mse, wfm, hce, mba, biou = scores
-    if task == 'DIS5K':
+    if task in ('DIS5K', 'General', 'General-2K'):
         scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
                   em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
                   mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
@@ -938,14 +791,6 @@ def sort_and_round_scores(task, scores, r=3):
     elif task == 'HRSOD':
         scores = [sm.round(r), fm['curve'].max().round(r), em['curve'].mean().round(r), mae.round(r),
                   em['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
-    elif task == 'General':
-        scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
-                  em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
-    elif task == 'General-2K':
-        scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
-                  em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
                   mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
     elif task == 'Matting':
         scores = [sm.round(r), fm['curve'].max().round(r), em['curve'].mean().round(r), mse.round(5),

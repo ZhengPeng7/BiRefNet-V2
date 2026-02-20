@@ -1,10 +1,9 @@
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 from losses.loss import PixLoss, CompositeLoss
 from losses.cls import ClsLoss
-from utils import AverageMeter, enable_profiling
+from utils import AverageMeter
 from configs.config import config
 
 
@@ -19,24 +18,18 @@ class Trainer:
         if config.out_ref:
             self.criterion_out_ref = CompositeLoss({'mae': 0.0, 'iou': 0.0, 'bce': 1.0, 'dice': 0.0, 'focal': 0.0,})
 
-        # Losses
         self.pix_loss = PixLoss()
         self.cls_loss = ClsLoss()
-
-        # Others
         self.loss_log = AverageMeter()
-        # enable_profiling(self, accelerator, args.logger, report_interval=100)
 
     def _train_batch(self, batch):
         loss_dict = {}
-        inputs = batch[0]
-        gts = batch[1]
-        class_labels = batch[2]
+        inputs, gts, class_labels = batch
 
         self.optimizer.zero_grad()
         scaled_preds, class_preds_lst = self.model(
             inputs,
-            gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type[:3] == 'gt_' else None,
+            gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type.startswith('gt_') else None,
             out_ref_type=config.out_ref_type
         )
         if config.out_ref:
@@ -59,14 +52,12 @@ class Trainer:
             loss_cls = self.cls_loss(class_preds_lst, class_labels)
             loss_dict['cls'] = loss_cls.item()
 
-        # Loss
         loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0)
         loss_dict.update(loss_dict_pix)
         loss_dict['0verall_loss_pix'] = loss_pix.item()
-        # since there may be several losses for sal, the lambdas for them (lambdas_pix) are inside the loss.py
         loss = loss_pix + loss_cls
         if config.out_ref:
-            loss = loss + loss_out_ref * 1.0
+            loss += loss_out_ref
 
         self.loss_log.update(loss.item(), inputs.size(0))
         loss = loss / self.accelerator.gradient_accumulation_steps
@@ -84,7 +75,6 @@ class Trainer:
             current_step = epoch * len(self.train_loader) + batch_idx
             self.pix_loss.step(current_step, self.args.epochs * len(self.train_loader))
 
-            # Logger
             if self.accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], current_step)
             self.lr_scheduler.step()

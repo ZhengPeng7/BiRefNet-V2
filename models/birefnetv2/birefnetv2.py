@@ -7,8 +7,8 @@ from huggingface_hub import PyTorchModelHubMixin
 from configs.config import config
 from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
-from models.modules.decoder_blocks import BasicDecBlk, ResBlk
-from models.modules.aspp import ASPP
+from models.modules.decoder_blocks import BasicDecBlk, ResBlk  # noqa: F401 - used via eval()
+from models.modules.aspp import ASPP  # noqa: F401 - used via eval()
 from .decoder import Decoder
 from utils import get_model_complexity, get_model_speed, generate_gt_gdt
 
@@ -21,7 +21,7 @@ class BiRefNetv2(
     tags=['Image Segmentation', 'Background Removal', 'Mask Generation', 'Dichotomous Image Segmentation', 'Camouflaged Object Detection', 'Salient Object Detection']
 ):
     def __init__(self, bb_pretrained=True):
-        super(BiRefNetv2, self).__init__()
+        super().__init__()
         self.config = config
         self.epoch = 1
         self.bb = build_backbone(self.config.bb, pretrained=bb_pretrained)
@@ -38,7 +38,6 @@ class BiRefNetv2(
             squeeze_cls_name = self.config.squeeze_block.split('_x')[0]
             squeeze_cls = eval(squeeze_cls_name)
             squeeze_num = eval(self.config.squeeze_block.split('_x')[1])
-            # Pass aspp=True for decoder blocks that support it
             kwargs = {'aspp': True} if squeeze_cls_name in ('BasicDecBlk', 'ResBlk') else {}
             self.squeeze_module = nn.Sequential(*[
                 squeeze_cls(channels[0]+sum(self.config.cxt), channels[0], **kwargs)
@@ -48,7 +47,6 @@ class BiRefNetv2(
         self.decoder = Decoder(channels)
 
         if self.config.freeze_bb:
-            # Freeze the backbone...
             for key, value in self.named_parameters():
                 if 'bb.' in key and 'refiner.' not in key:
                     value.requires_grad = False
@@ -95,13 +93,11 @@ class BiRefNetv2(
         if out_ref_type is None:
             out_ref_type = self.config.out_ref_type
 
-        ########## Encoder ##########
         (x1, x2, x3, x4), class_preds = self.forward_enc(x)
 
         if self.config.squeeze_block:
             x4 = self.squeeze_module(x4)
 
-        ########## Decoder ##########
         features = [x, x1, x2, x3, x4]
         if self.training and self.decoder.config.out_ref:
             out_ref = self._get_out_ref_by_type(x, gts, out_ref_type)
@@ -109,62 +105,38 @@ class BiRefNetv2(
         scaled_preds = self.decoder(features)
         return [scaled_preds, [class_preds]] if self.training else scaled_preds
 
+    @staticmethod
+    def _edge_filter(tensor, filter_fn, **kwargs):
+        return torch.tanh(torch.abs(filter_fn(tensor, **kwargs)))
+
     def _get_out_ref_by_type(self, x, gts, out_ref_type):
+        grayscale = kornia.color.rgb_to_grayscale(x)
+
         if out_ref_type == 'im_lap':
-            lap = kornia.filters.laplacian(kornia.color.rgb_to_grayscale(x), kernel_size=5)
-            lap = torch.abs(lap)
-            out_ref = torch.tanh(lap)
+            return self._edge_filter(grayscale, kornia.filters.laplacian, kernel_size=5)
         elif out_ref_type == 'im_sob':
-            lap = kornia.filters.sobel(kornia.color.rgb_to_grayscale(x))
-            lap = torch.abs(lap)
-            out_ref = torch.tanh(lap)
+            return self._edge_filter(grayscale, kornia.filters.sobel)
         elif out_ref_type == 'gt_mpl':
-            if gts is not None:
-                out_ref = generate_gt_gdt(gts, kernel_size=5)
-            else:
+            if gts is None:
                 raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
+            return generate_gt_gdt(gts, kernel_size=5)
         elif out_ref_type == 'gt_lap':
-            if gts is not None:
-                lap = kornia.filters.laplacian(gts, kernel_size=5)
-                lap = torch.abs(lap)
-                out_ref = torch.tanh(lap)
-            else:
+            if gts is None:
                 raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
+            return self._edge_filter(gts, kornia.filters.laplacian, kernel_size=5)
         elif out_ref_type == 'gt_sob':
-            if gts is not None:
-                lap = kornia.filters.sobel(gts)
-                lap = torch.abs(lap)
-                out_ref = torch.tanh(lap)
-            else:
+            if gts is None:
                 raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
+            return self._edge_filter(gts, kornia.filters.sobel)
         else:
             raise ValueError(f'out_ref_type is set to {out_ref_type}, but it is unknown.')
-        return out_ref
 
     def complexity(self, input_size=None, verbose=True):
-        """Analyze model complexity (parameters and FLOPs).
-
-        Args:
-            input_size: Input tensor size (B, C, H, W), default uses config.size
-            verbose: Whether to print detailed information
-
-        Returns:
-            dict: Complexity statistics
-        """
         if input_size is None:
             input_size = (1, 3, self.config.size[0], self.config.size[1])
         return get_model_complexity(self, input_size, verbose)
 
     def speed(self, input_size=None, warmup_runs=10, test_runs=100, verbose=True):
-        """Analyze model complexity (parameters and FLOPs).
-
-        Args:
-            input_size: Input tensor size (B, C, H, W), default uses config.size
-            verbose: Whether to print detailed information
-
-        Returns:
-            dict: Complexity statistics
-        """
         if input_size is None:
             input_size = (1, 3, self.config.size[0], self.config.size[1])
         return get_model_speed(self, input_size, warmup_runs, test_runs, verbose)

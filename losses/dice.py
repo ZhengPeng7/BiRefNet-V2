@@ -1,13 +1,9 @@
-import torch
 import torch.nn as nn
 
 
 class DiceLoss(nn.Module):
-    """
-    Dice Loss for binary segmentation tasks.
-    """
     def __init__(self, eps=1e-6, smooth=1.0):
-        super(DiceLoss, self).__init__()
+        super().__init__()
         self.eps = eps
         self.smooth = smooth
 

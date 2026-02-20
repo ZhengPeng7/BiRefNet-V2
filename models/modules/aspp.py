@@ -7,7 +7,7 @@ from models.modules.utils import build_norm_layer, build_act_layer
 
 class _ASPPModule(nn.Module):
     def __init__(self, in_channels, planes, kernel_size, padding, dilation):
-        super(_ASPPModule, self).__init__()
+        super().__init__()
         self.atrous_conv = nn.Conv2d(in_channels, planes, kernel_size=kernel_size,
                                      stride=1, padding=padding, dilation=dilation, bias=False)
         self.norm = build_norm_layer(planes, config.norm)
@@ -22,11 +22,10 @@ class _ASPPModule(nn.Module):
 
 class ASPP(nn.Module):
     def __init__(self, in_channels=64, out_channels=None, output_stride=16):
-        super(ASPP, self).__init__()
-        self.down_scale = 1
+        super().__init__()
         if out_channels is None:
             out_channels = in_channels
-        self.in_channelster = 256 // self.down_scale
+        mid_channels = 256
         if output_stride == 16:
             dilations = [1, 6, 12, 18]
         elif output_stride == 8:
@@ -34,16 +33,16 @@ class ASPP(nn.Module):
         else:
             raise NotImplementedError
 
-        self.aspp1 = _ASPPModule(in_channels, self.in_channelster, 1, padding=0, dilation=dilations[0])
-        self.aspp2 = _ASPPModule(in_channels, self.in_channelster, 3, padding=dilations[1], dilation=dilations[1])
-        self.aspp3 = _ASPPModule(in_channels, self.in_channelster, 3, padding=dilations[2], dilation=dilations[2])
-        self.aspp4 = _ASPPModule(in_channels, self.in_channelster, 3, padding=dilations[3], dilation=dilations[3])
+        self.aspp1 = _ASPPModule(in_channels, mid_channels, 1, padding=0, dilation=dilations[0])
+        self.aspp2 = _ASPPModule(in_channels, mid_channels, 3, padding=dilations[1], dilation=dilations[1])
+        self.aspp3 = _ASPPModule(in_channels, mid_channels, 3, padding=dilations[2], dilation=dilations[2])
+        self.aspp4 = _ASPPModule(in_channels, mid_channels, 3, padding=dilations[3], dilation=dilations[3])
 
         self.global_avg_pool = nn.Sequential(nn.AdaptiveAvgPool2d((1, 1)),
-                                             nn.Conv2d(in_channels, self.in_channelster, 1, stride=1, bias=False),
-                                             build_norm_layer(self.in_channelster, config.norm),
+                                             nn.Conv2d(in_channels, mid_channels, 1, stride=1, bias=False),
+                                             build_norm_layer(mid_channels, config.norm),
                                              build_act_layer(config.act))
-        self.conv1 = nn.Conv2d(self.in_channelster * 5, out_channels, 1, bias=False)
+        self.conv1 = nn.Conv2d(mid_channels * 5, out_channels, 1, bias=False)
         self.norm1 = build_norm_layer(out_channels, config.norm)
         self.act = build_act_layer(config.act)
         self.dropout = nn.Dropout(0.5)

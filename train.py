@@ -34,7 +34,7 @@ def main():
     if config.rand_seed is not None:
         set_seed(config.rand_seed + device)
 
-    args.logger.info("datasets: load_all={}, compile={}.".format(config.load_all, config.compile))
+    args.logger.info(f"datasets: load_all={config.load_all}, compile={config.compile}.")
     args.logger.info("argparser:")
     for key, value in vars(args).items():
         if key != 'logger':
@@ -60,14 +60,10 @@ def main():
     )
 
     for epoch in range(config.epoch_st, args.epochs+1):
-        if epoch > 30 and 0:
-            break  # for debug only
-        train_loss = trainer.train_epoch(epoch)
-        # Save checkpoint
+        trainer.train_epoch(epoch)
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
             state_dict = trainer.model.state_dict()
-            torch.save(state_dict, os.path.join(args.ckpt_dir, 'epoch_{}.pth'.format(epoch)))
-        # Adapt loss weights for refined training
+            torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
         if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
             trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)
             args.logger.info(f'Refined training activated at epoch {epoch}. Loss weights: {trainer.pix_loss.lambdas_pix_last}')

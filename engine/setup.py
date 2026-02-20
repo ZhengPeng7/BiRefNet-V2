@@ -13,7 +13,6 @@ def get_accelerator(mixed_precision='bf16'):
         kwargs_handlers.append(utils.AORecipeKwargs())
     accelerator = Accelerator(
         mixed_precision=mixed_precision,
-        gradient_accumulation_steps=1,
         kwargs_handlers=kwargs_handlers,
     )
     return accelerator

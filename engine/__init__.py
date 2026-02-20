@@ -5,15 +5,8 @@ from .trainer import Trainer
 
 
 __all__ = [
-    # Data
     'init_data_loaders',
-
-    # Model & Optimizer
     'init_models_optimizers',
-
-    # Setup
     'get_accelerator',
-
-    # Trainer
     'Trainer',
 ]

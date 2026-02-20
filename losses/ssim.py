@@ -6,14 +6,14 @@ import torch.nn.functional as F
 
 class SSIMLoss(nn.Module):
     def __init__(self, window_size=11, size_average=True):
-        super(SSIMLoss, self).__init__()
+        super().__init__()
         self.window_size = window_size
         self.size_average = size_average
         self.channel = 1
         self.register_buffer('window', create_window(window_size, self.channel))
 
     def forward(self, img1, img2):
-        (_, channel, _, _) = img1.size()
+        channel = img1.size(1)
         if channel != self.channel or self.window.device != img1.device or self.window.dtype != img1.dtype:
             self.channel = channel
             self.register_buffer('window', create_window(self.window_size, channel).to(img1))

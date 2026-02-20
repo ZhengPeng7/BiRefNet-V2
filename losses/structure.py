@@ -5,7 +5,7 @@ import torch.nn.functional as F
 
 class StructureLoss(nn.Module):
     def __init__(self):
-        super(StructureLoss, self).__init__()
+        super().__init__()
 
     def forward(self, pred, target):
         weit = 1 + 5 * torch.abs(F.avg_pool2d(target, kernel_size=31, stride=1, padding=15) - target)

@@ -8,38 +8,11 @@ from .misc import set_seed, pytorch_version_tuple
 
 
 __all__ = [
-    # Logger
-    'Logger',
-    'AverageMeter',
-    'enable_profiling',
-
-    # Data
-    'path_to_image',
-    'save_tensor_img',
-    'load_single_image_pair',
-    'load_images_parallel',
-    'generate_gt_gdt',
-
-    # Augmentation
-    'preproc',
-    'cv_random_flip',
-    'random_crop',
-    'random_rotate',
-    'color_enhance',
-    'random_gaussian',
-    'random_pepper',
-
-    # Image
+    'Logger', 'AverageMeter', 'enable_profiling',
+    'path_to_image', 'save_tensor_img', 'load_single_image_pair', 'load_images_parallel', 'generate_gt_gdt',
+    'preproc', 'cv_random_flip', 'random_crop', 'random_rotate', 'color_enhance', 'random_gaussian', 'random_pepper',
     'refine_foreground',
-
-    # Checkpoint
     'check_state_dict',
-
-    # Model
-    'get_model_complexity',
-    'get_model_speed',
-
-    # Misc
-    'set_seed',
-    'pytorch_version_tuple',
+    'get_model_complexity', 'get_model_speed',
+    'set_seed', 'pytorch_version_tuple',
 ]

@@ -42,12 +42,10 @@ class ConfigLoss:
         self.ot_config = {
             'variant': ['boundary', 'region', 'hybrid'][0],
 
-            # Enhanced boundary detection
             'enhanced_boundary': True,
             'boundary_mode': ['sobel_laplacian', 'morphological', 'adaptive'][2],
             'boundary_kernel_sizes': [3, 5, 7],
 
-            # Multi-scale OT (applies OT to intermediate predictions)
             'multi_scale': False,
             'multi_scale_weights': [0.5, 0.75, 1.0],
 
@@ -55,7 +53,6 @@ class ConfigLoss:
             'min_blur': 0.01,
             'max_blur': 0.05,
 
-            # Sampling configuration
             'max_samples': 4096,
             'sampling_ratio': 0.8,
 

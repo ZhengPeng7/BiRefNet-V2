@@ -36,10 +36,9 @@ class MyData(data.Dataset):
         # data_size is None when using dynamic_size or data_size is manually set to None (for inference in the original size).
         self.is_train = is_train
         self.data_size = data_size
-        self.device = config.device
         self.load_all = config.load_all
         self.load_all_with_parallel = config.load_all_with_parallel
-        valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
+        valid_extensions = ('.png', '.jpg', '.PNG', '.JPG', '.JPEG')
 
         if self.is_train and config.auxiliary_classification:
             self.cls_name2id = {_name: _id for _id, _name in enumerate(class_labels_TR_sorted)}
@@ -47,31 +46,26 @@ class MyData(data.Dataset):
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ])
-        self.transform_label = transforms.Compose([
-            transforms.ToTensor(),
-        ])
+        self.transform_label = transforms.ToTensor()
         dataset_root = os.path.join(config.data_root_dir, config.task)
-        # datasets can be a list of different datasets for training on combined sets.
         self.image_paths = []
         for dataset in datasets.split('+'):
             image_root = os.path.join(dataset_root, dataset, 'im')
             self.image_paths += [os.path.join(image_root, p) for p in os.listdir(image_root) if any(p.endswith(ext) for ext in valid_extensions)]
         self.label_paths = []
         for p in self.image_paths:
+            p_base, _ = os.path.splitext(p.replace('/im/', '/gt/'))
             for ext in valid_extensions:
-                ## 'im' and 'gt' may need modifying
-                p_gt = p.replace('/im/', '/gt/')[:-(len(p.split('.')[-1])+1)] + ext
-                file_exists = False
+                p_gt = p_base + ext
                 if os.path.exists(p_gt):
                     self.label_paths.append(p_gt)
-                    file_exists = True
                     break
-            if not file_exists:
+            else:
                 print('Not exists:', p_gt)
 
         if len(self.label_paths) != len(self.image_paths):
-            set_image_paths = set([os.path.splitext(p.split(os.sep)[-1])[0] for p in self.image_paths])
-            set_label_paths = set([os.path.splitext(p.split(os.sep)[-1])[0] for p in self.label_paths])
+            set_image_paths = {os.path.splitext(p.split(os.sep)[-1])[0] for p in self.image_paths}
+            set_label_paths = {os.path.splitext(p.split(os.sep)[-1])[0] for p in self.label_paths}
             print('Path diff:', set_image_paths - set_label_paths)
             raise ValueError(f"There are different numbers of images ({len(self.image_paths)}) and labels ({len(self.label_paths)})")
 
@@ -83,7 +77,6 @@ class MyData(data.Dataset):
                 return _image, _label, _cls
             self.images_loaded, self.labels_loaded = [], []
             self.class_labels_loaded = []
-            # for image_path, label_path in zip(self.image_paths, self.label_paths):
             if self.load_all_with_parallel:
                 from joblib import Parallel, delayed
                 results = Parallel(n_jobs=8, backend='threading')(
@@ -129,7 +122,6 @@ class MyData(data.Dataset):
             label = path_to_image(self.label_paths[index], size=self.data_size, color_type='gray')
             class_label = self.cls_name2id[self.label_paths[index].split('/')[-1].split('#')[3]] if self.is_train and config.auxiliary_classification else -1
 
-        # loading image and label
         if self.is_train:
             if (not config.background_color_synthesis) and getattr(config, 'data_aug_bg_replace_prob', 0) and random.random() < config.data_aug_bg_replace_prob:
                 bg = self._sample_bg_pil(index, image.size)
@@ -172,7 +164,7 @@ class MyData(data.Dataset):
             if config.dynamic_size is None:
                 image, label = self.transform_image(image), self.transform_label(label)
         else:
-            size_div_32 = (int(image.size[0] // 32 * 32), int(image.size[1] // 32 * 32))
+            size_div_32 = (image.size[0] // 32 * 32, image.size[1] // 32 * 32)
             if image.size != size_div_32:
                 image = image.resize(size_div_32)
                 label = label.resize(size_div_32)
@@ -190,11 +182,9 @@ class MyData(data.Dataset):
 def custom_collate_fn(batch):
     if config.dynamic_size:
         dynamic_size = tuple(sorted(config.dynamic_size))
-        dynamic_size_batch = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32)
-        data_size = dynamic_size_batch
+        data_size = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32)
     else:
         data_size = config.size
-    new_batch = []
     transform_image = transforms.Compose([
         transforms.Resize(data_size[::-1]),
         transforms.ToTensor(),
@@ -205,7 +195,5 @@ def custom_collate_fn(batch):
         transforms.ToTensor(),
     ])
 
-    for image, label, class_label in batch:
-        new_batch.append((transform_image(image), transform_label(label), class_label))
-
+    new_batch = [(transform_image(image), transform_label(label), class_label) for image, label, class_label in batch]
     return data.default_collate(new_batch)

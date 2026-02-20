@@ -3,16 +3,15 @@ import os
 
 class ConfigModel:
     def __init__(self, base) -> None:
-        # MODEL settings
         self.ms_supervision = True
-        self.out_ref = self.ms_supervision and True
+        self.out_ref = self.ms_supervision
         self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][2] if self.out_ref else None
 
         self.dec_ipt = True
-        self.dec_ipt_split = True and self.dec_ipt
+        self.dec_ipt_split = self.dec_ipt
         self.dec_ipt_overlap = 0.2  # overlap width for image2patches, 0 means no overlap
         self.dec_ipt_compress = 64  # compress high-dim patch vectors via 1x1 conv, 0 or None to disable
-        self.use_SGG = self.dec_ipt and True
+        self.use_SGG = self.dec_ipt
 
         # Semantically Guided Gate type (for InwardReferenceModule)
         self.sgg_blk = [
@@ -39,7 +38,6 @@ class ConfigModel:
             'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
         ][0]
 
-        # Transformer depth (number of stacked transformer blocks)
         self.transformer_depth = 1
 
         self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
@@ -76,15 +74,11 @@ class ConfigModel:
             self.lateral_channels_in_collection = [channel * 2 for channel in self.lateral_channels_in_collection]
         self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []    # context features from encoder
 
-        # MODEL settings - inactive
-        self.lat_blk = ['BasicLatBlk'][0]
+        self.lat_blk = 'BasicLatBlk'
         self.dec_channels_inter = ['fixed', 'adap'][0]
         self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
-        self.model = [
-            'BiRefNetv2',
-        ][0]
+        self.model = 'BiRefNetv2'
 
-        # PATH settings - inactive
         self.weights_root_dir = os.path.join(base.sys_home_dir, 'weights/cv')
         model_name_to_weights_file = {
             'dino_v3_7b': 'vit_7b_patch16_dinov3.lvd1689m.pth', 'dino_v3_h_plus': 'vit_huge_plus_patch16_dinov3.lvd1689m.pth',
@@ -94,14 +88,8 @@ class ConfigModel:
             'swin_v1_t': 'swin_tiny_patch4_window7_224_22kto1k_finetune.pth', 'swin_v1_s': 'swin_small_patch4_window7_224_22kto1k_finetune.pth',
             'pvt_v2_b5': 'pvt_v2_b5.pth', 'pvt_v2_b2': 'pvt_v2_b2.pth', 'pvt_v2_b1': 'pvt_v2_b1.pth', 'pvt_v2_b0': 'pvt_v2_b0.pth',
         }
-        self.weights = {}
-        for model_name, weights_file in model_name_to_weights_file.items():
-            if 'dino_v3' in model_name:
-                model_name_dir = 'DINOv3-timm'
-            elif 'swin_v1' in model_name:
-                model_name_dir = 'swin'
-            elif 'pvt_v2' in model_name:
-                model_name_dir = 'pvt'
-            else:
-                model_name_dir = ''
-            self.weights[model_name] = os.path.join(self.weights_root_dir, model_name_dir, weights_file)
+        prefix_to_dir = {'dino_v3': 'DINOv3-timm', 'swin_v1': 'swin', 'pvt_v2': 'pvt'}
+        self.weights = {
+            name: os.path.join(self.weights_root_dir, next((d for p, d in prefix_to_dir.items() if p in name), ''), wf)
+            for name, wf in model_name_to_weights_file.items()
+        }

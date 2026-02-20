@@ -7,22 +7,12 @@ import math
 
 
 class BoundaryDetector(nn.Module):
-    """
-    Multi-mode boundary detection for OT loss.
-    Supports: sobel_laplacian, morphological, adaptive
-    """
     def __init__(self, mode='sobel_laplacian', kernel_sizes=None):
         super().__init__()
         self.mode = mode
         self.kernel_sizes = kernel_sizes if kernel_sizes is not None else [3, 5, 7]
 
     def forward(self, masks):
-        """
-        Args:
-            masks: (B, 1, H, W) tensor
-        Returns:
-            boundary_probs: (B, 1, H, W) boundary probability map
-        """
         masks_f = masks.float()
 
         if self.mode == 'sobel_laplacian':
@@ -46,10 +36,6 @@ class BoundaryDetector(nn.Module):
 
 
 class DynamicOTBoundaryLoss(nn.Module):
-    """
-    Advanced OT Loss with Curriculum Learning (Annealing).
-    Supports Per-Step updates for smoother convergence.
-    """
     def __init__(
             self,
             min_blur: float = 0.01,
@@ -84,13 +70,6 @@ class DynamicOTBoundaryLoss(nn.Module):
         )
 
     def step(self, current_step: int, total_steps: int):
-        """
-        Call this at the start of each training step (iteration).
-
-        Args:
-            current_step: Current global step (e.g., epoch * len(loader) + batch_idx)
-            total_steps: Total training steps (e.g., total_epochs * len(loader))
-        """
         if current_step > total_steps:
             current_step = total_steps
 
@@ -104,7 +83,7 @@ class DynamicOTBoundaryLoss(nn.Module):
 
     def _get_grid(self, shape, device):
         H, W = shape
-        key = (H, W, device)  # Include device in cache key
+        key = (H, W, device)
         if key not in self.coords_cache:
             grid_y, grid_x = torch.meshgrid(
                 torch.arange(H, device=device, dtype=torch.float32),
@@ -120,8 +99,7 @@ class DynamicOTBoundaryLoss(nn.Module):
         device = masks.device
         num_points = H * W
 
-        masks_f = masks.float()
-        boundary_probs = self.boundary_detector(masks_f)
+        boundary_probs = self.boundary_detector(masks.float())
 
         weights = boundary_probs.view(B, -1)
         coords = self._get_grid((H, W), device)
@@ -136,7 +114,7 @@ class DynamicOTBoundaryLoss(nn.Module):
             for b in range(B):
                 w_b = weights[b]
 
-                topk_val, topk_idx = torch.topk(w_b, k=n_topk)
+                _, topk_idx = torch.topk(w_b, k=n_topk)
 
                 remaining_weights = w_b.clone()
                 remaining_weights[topk_idx] = 0
@@ -178,7 +156,7 @@ class DynamicOTBoundaryLoss(nn.Module):
 
     def forward(self, preds, labels):
         if preds.min() < 0 or preds.max() > 1.1:
-             preds = torch.sigmoid(preds)
+            preds = torch.sigmoid(preds)
 
         pred_coords, pred_weights = self._get_boundary_distributions(preds)
         label_coords, label_weights = self._get_boundary_distributions(labels)
@@ -188,10 +166,6 @@ class DynamicOTBoundaryLoss(nn.Module):
 
 
 class DynamicOTRegionLoss(nn.Module):
-    """
-    OT Loss for High-Resolution DIS Tasks.
-    Uses weighted sampling strategy: edges + errors + foreground.
-    """
     def __init__(self,
                  blur: float = 0.005,
                  edge_weight: float = 5.0,
@@ -200,7 +174,7 @@ class DynamicOTRegionLoss(nn.Module):
                  max_blur: float = None,
                  edge_mode: str = 'sobel',
                  edge_kernel_size: int = 7):
-        super(DynamicOTRegionLoss, self).__init__()
+        super().__init__()
         self.blur = blur
         self.min_blur = min_blur
         self.max_blur = max_blur if max_blur is not None else blur
@@ -218,10 +192,6 @@ class DynamicOTRegionLoss(nn.Module):
         self.coords_cache = {}
 
     def step(self, current_step: int, total_steps: int):
-        """
-        Call this at the start of each training step for curriculum learning.
-        Anneals blur from max_blur to min_blur using cosine schedule.
-        """
         if current_step > total_steps:
             current_step = total_steps
 
@@ -241,7 +211,7 @@ class DynamicOTRegionLoss(nn.Module):
 
     def _get_grid(self, shape, device):
         H, W = shape
-        key = (H, W, device)  # Include device in cache key
+        key = (H, W, device)
         if key not in self.coords_cache:
             y = torch.linspace(0, 1, H, device=device)
             x = torch.linspace(0, 1, W, device=device)
@@ -251,19 +221,15 @@ class DynamicOTRegionLoss(nn.Module):
         return self.coords_cache[key]
 
     def _detect_edges(self, target_f):
-        """Detect edges based on edge_mode."""
         if self.edge_mode == 'morphological':
             pad = self.edge_kernel_size // 2
             dilated = F.max_pool2d(target_f, self.edge_kernel_size, stride=1, padding=pad)
             eroded = -F.max_pool2d(-target_f, self.edge_kernel_size, stride=1, padding=pad)
             return (dilated - eroded) + 1e-6
-        else:  # 'sobel' (default)
+        else:
             return kornia.filters.sobel(target_f) + 1e-6
 
     def _sample_points(self, pred, target):
-        """
-        Sample points based on: edges (xedge_weight) + errors + foreground (x0.1).
-        """
         B, _, H, W = pred.shape
         device = pred.device
         N = self.num_samples
@@ -302,10 +268,6 @@ class DynamicOTRegionLoss(nn.Module):
 
 
 class DynamicHybridOTLoss(nn.Module):
-    """
-    Hybrid OT Loss combining boundary-focused and region-balanced strategies.
-    Dynamic weighting: 30% boundary (early) → 70% boundary (late).
-    """
     def __init__(self, transition_ratio=0.5, alpha_start=0.3, alpha_end=0.7):
         super().__init__()
         self.boundary_loss = DynamicOTBoundaryLoss()
@@ -316,7 +278,6 @@ class DynamicHybridOTLoss(nn.Module):
         self.alpha_boundary = alpha_start
 
     def step(self, current_step: int, total_steps: int):
-        """Update current step for dynamic weighting and propagate to child losses."""
         self.boundary_loss.step(current_step, total_steps)
         self.region_loss.step(current_step, total_steps)
 
@@ -335,10 +296,6 @@ class DynamicHybridOTLoss(nn.Module):
 
 
 class MultiScaleOTLoss(nn.Module):
-    """
-    Applies OT loss to multiple prediction scales.
-    Integrates with BiRefNetv2's multi-scale supervision.
-    """
     def __init__(
             self,
             base_ot_loss=None,
@@ -349,18 +306,10 @@ class MultiScaleOTLoss(nn.Module):
         self.ot_loss = base_ot_loss if base_ot_loss is not None else DynamicOTBoundaryLoss()
 
     def step(self, current_step: int, total_steps: int):
-        """Forward step to base OT loss."""
         if hasattr(self.ot_loss, 'step'):
             self.ot_loss.step(current_step, total_steps)
 
     def forward(self, preds, labels):
-        """
-        Args:
-            preds: Single prediction or list of predictions at different scales
-            labels: Ground truth at original scale
-        Returns:
-            Weighted sum of OT losses (or single loss if preds is not a list)
-        """
         if not isinstance(preds, (list, tuple)):
             return self.ot_loss(preds, labels)
 

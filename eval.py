@@ -8,6 +8,7 @@ from configs.config import config
 
 
 def do_eval(args):
+    os.makedirs(args.save_dir, exist_ok=True)
     task_to_field_names = {
         'DIS5K': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'COD': ["Dataset", "Method", "Smeasure", "wFmeasure", "meanFm", "meanEm", "maxEm", 'MAE', "maxFm", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
@@ -20,15 +21,15 @@ def do_eval(args):
     for data_name in args.data_lst.split('+'):
         print('#' * 20, data_name, '#' * 20)
         if not glob(os.path.join(args.pred_root, args.model_lst[0], data_name)):
-            print('Skip dataset {}.'.format(data_name))
+            print(f'Skip dataset {data_name}.')
             continue
         gt_paths = sorted(glob(os.path.join(args.gt_root, data_name, 'gt', '*')))
 
         tb = pt.PrettyTable()
         tb.vertical_char = '&'
-        tb.field_names = task_to_field_names[config.task] if config.task in task_to_field_names else task_to_field_names['Others']
-        for model_name in args.model_lst[:]:
-            print('\t', 'Evaluating model: {}...'.format(model_name))
+        tb.field_names = task_to_field_names.get(config.task, task_to_field_names['Others'])
+        for model_name in args.model_lst:
+            print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
 
             em, sm, fm, mae, mse, wfm, hce, mba, biou = evaluator(
@@ -39,13 +40,14 @@ def do_eval(args):
                 num_workers=8,
             )
             scores = sort_and_round_scores(config.task, [em, sm, fm, mae, mse, wfm, hce, mba, biou])
-            for idx_score, score in enumerate(scores):
-                scores[idx_score] = '.' + format(score, '.3f').split('.')[-1] if score <= 1  else format(score, '<4')
+            scores = [
+                '.' + format(s, '.3f').split('.')[-1] if s <= 1 else format(s, '<4')
+                for s in scores
+            ]
             records = [f"{data_name[:10]:^10}", f"{model_name[:30]:^30}"] + scores
             tb.add_row(records)
-            os.makedirs(args.save_dir, exist_ok=True)
-            with open(os.path.join(args.save_dir, '{}_eval.log'.format(data_name)), 'w+') as file_to_write:
-                file_to_write.write(str(tb)+'\n')
+            with open(os.path.join(args.save_dir, f'{data_name}_eval.log'), 'w+') as file_to_write:
+                file_to_write.write(str(tb) + '\n')
         print(tb)
 
 
@@ -59,26 +61,20 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if args.metrics == 'all':
-        args.metrics = '+'.join(['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE'][:100 if sum(['DIS-' in _data for _data in args.data_lst.split('+')]) else -1])
+        all_metrics = ['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE']
+        has_dis = any('DIS-' in d for d in args.data_lst.split('+'))
+        args.metrics = '+'.join(all_metrics if has_dis else all_metrics[:-1])
 
     def sort_key(model_name):
-        """Sort by method name first, then by epoch number (descending)."""
-        parts = model_name.split('--epoch_')
-        if len(parts) == 2:
-            method_name = parts[0]
-            try:
-                epoch_num = int(parts[1].split('-')[0])
-            except ValueError:
-                epoch_num = 0
-            return (method_name, -epoch_num)
-        parts = model_name.split('epoch_')
-        if len(parts) == 2:
-            method_name = parts[0].rstrip('-_')
-            try:
-                epoch_num = int(parts[1].split('-')[0])
-            except ValueError:
-                epoch_num = 0
-            return (method_name, -epoch_num)
+        for separator in ('--epoch_', 'epoch_'):
+            parts = model_name.split(separator)
+            if len(parts) == 2:
+                method_name = parts[0].rstrip('-_')
+                try:
+                    epoch_num = int(parts[1].split('-')[0])
+                except ValueError:
+                    epoch_num = 0
+                return (method_name, -epoch_num)
         return (model_name, 0)
 
     try:
