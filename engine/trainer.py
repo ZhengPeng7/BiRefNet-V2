@@ -62,6 +62,9 @@ class Trainer:
         self.loss_log.update(loss.item(), inputs.size(0))
         loss = loss / self.accelerator.gradient_accumulation_steps
         self.accelerator.backward(loss)
+        grad_clip = getattr(config, 'grad_clip_norm', 0)
+        if grad_clip > 0:
+            self._grad_norm = self.accelerator.clip_grad_norm_(self.model.parameters(), max_norm=grad_clip)
         self.optimizer.step()
         return loss_dict
 
@@ -89,6 +92,8 @@ class Trainer:
                 if self.accelerator.is_main_process and self.tb_writer and hasattr(self, '_out_ref_sub_losses'):
                     for sub_name, sub_value in self._out_ref_sub_losses.items():
                         self.tb_writer.add_scalar(f'OutRef/{sub_name}', sub_value, current_step)
+                if self.accelerator.is_main_process and self.tb_writer and hasattr(self, '_grad_norm'):
+                    self.tb_writer.add_scalar('Grad/grad_norm', self._grad_norm, current_step)
                 self.args.logger.info(' '.join((info_progress, info_loss)))
         info_loss = f'@==Final== Epoch[{epoch}/{self.args.epochs}]  Training Loss: {self.loss_log.avg:.5g}  '
         self.args.logger.info(info_loss)
