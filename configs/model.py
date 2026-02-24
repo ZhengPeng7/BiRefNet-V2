@@ -15,10 +15,11 @@ class ConfigModel:
 
         # Semantically Guided Gate type (for InwardReferenceModule)
         self.sgg_blk = [
-            'SemanticallyGuidedGate0',   # 0: simple, semantic-only gating
-            'SemanticallyGuidedGate1',   # 1: efficient dual-path with channel squeeze
-            'SemanticallyGuidedGate2',   # 2: multi-scale + boundary-aware
-        ][1] if self.use_SGG else None
+            'SemanticallyGuidedGate0',     # 0: simple, semantic-only gating
+            'SemanticallyGuidedGate1',     # 1: efficient dual-path with channel squeeze
+            'SemanticallyGuidedGate2',     # 2: multi-scale + boundary-aware
+            'SemanticallyGuidedGateAttn',  # 3: cross-attention based gating
+        ][3] if self.use_SGG else None
 
         # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
         self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
@@ -38,9 +39,17 @@ class ConfigModel:
             'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
         ][0]
 
-        self.transformer_depth = 1
+        self.transformer_depth = [1, 2][0]
 
-        self.squeeze_block = ['', 'BasicDecBlk_x1', 'ResBlk_x4', 'ASPP_x3'][1]
+        self.squeeze_block = [
+            '',                                     # 0: no squeeze
+            'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
+            'ResBlk_x4',                            # 2: residual blocks + ASPP
+            'ASPP_x3',                              # 3: pure ASPP stack
+            'BasicDecBlkDualBranch_x1',             # 4: DualBranch (boundary + transformer)
+            'BasicDecBlkDualBranch_MultiScale_x1',  # 5: DualBranch multi-scale boundary + transformer
+            'BasicDecBlkDualBranch_Full_x1',        # 6: DualBranch full (edge + multi-scale + cross-branch + transformer)
+        ][1]
         self.norm = ['LN', 'BN', 'GN'][0]
         self.act = ['GELU', 'ReLU', 'SiLU'][0]
 

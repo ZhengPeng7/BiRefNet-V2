@@ -2,23 +2,26 @@ devices=${1:-0}
 pred_root=${2:-e_preds}
 resolutions=${3:-"config.size"}
 
+# Determine ckpt_folder (same default as inference.py)
+ckpt_folder=$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")
+
 # Inference
 # resolutions="1024x1024 None"
 for resolution in ${resolutions}; do
     echo "Inferencing in resolution: ${resolution}."
-    CUDA_VISIBLE_DEVICES=${devices} python inference.py --pred_root ${pred_root} --resolution ${resolution}
+    CUDA_VISIBLE_DEVICES=${devices} python inference.py --pred_root ${pred_root} --resolution ${resolution} --ckpt_folder ${ckpt_folder}
 done
 
 echo Inference finished at $(date)
 
-# Evaluation
+# Evaluation (only evaluate predictions from current ckpt_folder)
 task=$(python3 -m configs.config --print_task)
 testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
 
 for testset in ${testsets}; do
-    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE+S'
+    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE+S' --ckpt_folder ${ckpt_folder}
 done
 
 echo Evaluation finished at $(date)

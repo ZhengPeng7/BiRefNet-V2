@@ -11,6 +11,7 @@ from ..modules.layers import (
     SimpleConvs,
     BasicLatBlk,  # noqa: F401 - used via eval(config.lat_blk)
     SemanticallyGuidedGate0, SemanticallyGuidedGate1, SemanticallyGuidedGate2,  # noqa: F401 - used via eval(config.sgg_blk)
+    SemanticallyGuidedGateAttn,  # noqa: F401 - used via eval(config.sgg_blk)
 )
 from configs.config import config
 
@@ -77,7 +78,6 @@ class Decoder(nn.Module):
         self.config = config
         DecoderBlock = eval(self.config.dec_blk)
         LateralBlock = eval(self.config.lat_blk)
-        SGG = eval(self.config.sgg_blk) if self.config.use_SGG else None
 
         self.bbs_without_pyramid = ['vit', 'dino']
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)
@@ -93,7 +93,6 @@ class Decoder(nn.Module):
             self.split = self.config.dec_ipt_split
             self.overlap = getattr(self.config, 'dec_ipt_overlap', 0)
             N_dec_ipt = 64
-            DBlock = SimpleConvs
             ic = 64
             ipt_cha_opt = 1
             if self.split:
@@ -124,17 +123,24 @@ class Decoder(nn.Module):
 
         if self.config.dec_ipt:
             compress_dim = getattr(self.config, 'dec_ipt_compress', None)
+
             ipt_blks = [
-                DBlock(ipt_blk_in_channels[i], ipt_blk_out_channels[min(i, len(ipt_blk_out_channels)-1)],
-                       inter_channels=ic, compress_dim=compress_dim)
+                SimpleConvs(
+                    ipt_blk_in_channels[i], ipt_blk_out_channels[min(i, len(ipt_blk_out_channels)-1)],
+                    inter_channels=ic, compress_dim=compress_dim)
                 for i in range(5)
             ]
+
+            # Stage-aware SGG (attn-based for stages 0-3, conv fallback for stage 4)
             if self.config.use_SGG:
+                SGG_cls = eval(self.config.sgg_blk)
+                SGG_fallback = SemanticallyGuidedGate1 if self.config.sgg_blk == 'SemanticallyGuidedGateAttn' else SGG_cls
                 gates_semantic_channels = bb_neck_out_channels + [dec_blk_out_channels[3]]
                 gates_highfreq_channels = [ipt_blk_out_channels[0], ipt_blk_out_channels[0],
                                           ipt_blk_out_channels[1], ipt_blk_out_channels[2], ipt_blk_out_channels[3]]
                 gates = [
-                    SGG(semantic_channels=gates_semantic_channels[i], high_freq_channels=gates_highfreq_channels[i])
+                    (SGG_cls if i < 4 else SGG_fallback)(
+                        semantic_channels=gates_semantic_channels[i], high_freq_channels=gates_highfreq_channels[i])
                     for i in range(5)
                 ]
             else:
@@ -218,6 +224,7 @@ class Decoder(nn.Module):
 
             prev_output = curr_output
 
+        # Stage 3 (x1 resolution)
         curr_feat = feature_list[3]
         upsampled = F.interpolate(prev_output, size=curr_feat.shape[2:], mode='bilinear', align_corners=True)
         curr_feat = upsampled + curr_feat

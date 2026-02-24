@@ -7,7 +7,10 @@ from huggingface_hub import PyTorchModelHubMixin
 from configs.config import config
 from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
-from models.modules.decoder_blocks import BasicDecBlk, ResBlk  # noqa: F401 - used via eval()
+from models.modules.decoder_blocks import (  # noqa: F401 - used via eval()
+    BasicDecBlk, ResBlk,
+    BasicDecBlkDualBranch, BasicDecBlkDualBranch_MultiScale, BasicDecBlkDualBranch_Full,
+)
 from models.modules.aspp import ASPP  # noqa: F401 - used via eval()
 from .decoder import Decoder
 from utils import get_model_complexity, get_model_speed, generate_gt_gdt

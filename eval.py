@@ -28,6 +28,7 @@ def do_eval(args):
         tb = pt.PrettyTable()
         tb.vertical_char = '&'
         tb.field_names = task_to_field_names.get(config.task, task_to_field_names['Others'])
+        tb.min_width["Method"] = max(max((len(m) for m in args.model_lst), default=40), 40)
         for model_name in args.model_lst:
             print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
@@ -44,7 +45,7 @@ def do_eval(args):
                 '.' + format(s, '.3f').split('.')[-1] if s <= 1 else format(s, '<4')
                 for s in scores
             ]
-            records = [f"{data_name[:10]:^10}", f"{model_name[:30]:^30}"] + scores
+            records = [data_name, model_name] + scores
             tb.add_row(records)
             with open(os.path.join(args.save_dir, f'{data_name}_eval.log'), 'w+') as file_to_write:
                 file_to_write.write(str(tb) + '\n')
@@ -58,6 +59,7 @@ if __name__ == '__main__':
     parser.add_argument('--data_lst', type=str, help='test datasets', default=config.testsets.replace(',', '+'))
     parser.add_argument('--save_dir', type=str, help='directory to save results', default='e_results')
     parser.add_argument('--metrics', type=str, help='candidate competitors', default='+'.join(['S', 'MAE']))
+    parser.add_argument('--ckpt_folder', type=str, default=None, help='Only evaluate methods from this ckpt folder (matches inference.py --ckpt_folder)')
     args = parser.parse_args()
 
     if args.metrics == 'all':
@@ -78,12 +80,18 @@ if __name__ == '__main__':
         return (model_name, 0)
 
     try:
-        args.model_lst = sorted(
+        all_methods = sorted(
             [m for m in os.listdir(args.pred_root) if 'epoch_' in m],
             key=sort_key
         )
     except Exception as e:
         print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
-        args.model_lst = sorted(os.listdir(args.pred_root))
+        all_methods = sorted(os.listdir(args.pred_root))
+
+    if args.ckpt_folder:
+        prefix = os.path.basename(args.ckpt_folder.rstrip(os.sep))
+        args.model_lst = [m for m in all_methods if m.startswith(prefix + '--')]
+    else:
+        args.model_lst = all_methods
 
     do_eval(args)
