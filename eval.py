@@ -89,8 +89,19 @@ if __name__ == '__main__':
         all_methods = sorted(os.listdir(args.pred_root))
 
     if args.ckpt_folder:
-        prefix = os.path.basename(args.ckpt_folder.rstrip(os.sep))
-        args.model_lst = [m for m in all_methods if m.startswith(prefix + '--')]
+        # Derive expected method names using the same logic as inference.py
+        ckpt_files = sorted(glob(os.path.join(args.ckpt_folder, '*.pth')))
+        expected_prefixes = set()
+        for w in ckpt_files:
+            parts = w.split(os.sep)[-2:]
+            method = '--'.join(p.removesuffix('.pth') for p in parts)
+            expected_prefixes.add(method)
+        args.model_lst = [m for m in all_methods if any(m == ep or m.startswith(ep + '-') for ep in expected_prefixes)]
+        if not args.model_lst:
+            print(f'Warning: no matching predictions found in {args.pred_root} for ckpt_folder {args.ckpt_folder}')
+            print(f'  Expected methods: {sorted(expected_prefixes)}')
+            print(f'  Available methods: {all_methods}')
+            exit(1)
     else:
         args.model_lst = all_methods
 

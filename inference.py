@@ -104,7 +104,7 @@ def main(args):
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
             model = model.to(device)
-            method = '--'.join(w.rstrip('.pth') for w in weights.split(os.sep)[-2:])
+            method = '--'.join(w.removesuffix('.pth') for w in weights.split(os.sep)[-2:])
             if data_size is not None and data_size != (1024, 1024):
                 method += f"-reso_{'x'.join(map(str, data_size))}"
             inference(

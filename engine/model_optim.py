@@ -116,7 +116,7 @@ def init_models_optimizers(train_loader, args, device):
             state_dict = torch.load(args.resume, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
-            config.epoch_st = int(args.resume.rstrip('.pth').split('epoch_')[-1]) + 1
+            config.epoch_st = int(args.resume.removesuffix('.pth').split('epoch_')[-1]) + 1
         else:
             args.logger.info(f"=> no checkpoint found at '{args.resume}'")
     model = model.to(device)
