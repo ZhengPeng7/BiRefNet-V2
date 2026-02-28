@@ -7,6 +7,45 @@ from metrics import evaluator, sort_and_round_scores
 from configs.config import config
 
 
+def _load_existing_rows(log_path, field_names):
+    """Parse existing PrettyTable log to recover previously stored rows (keyed by method name)."""
+    existing = {}
+    if not os.path.exists(log_path):
+        return existing
+    try:
+        n = len(field_names)
+        with open(log_path) as f:
+            for line in f:
+                line = line.strip()
+                if not line.startswith('&'):
+                    continue
+                parts = [p.strip() for p in line.split('&') if p.strip()]
+                if len(parts) != n:
+                    continue
+                if parts[0] == 'Dataset' and parts[1] == 'Method':
+                    # Validate schema: header must match expected field_names
+                    if parts != field_names:
+                        return {}
+                    continue
+                existing[parts[1]] = parts  # key by Method name
+    except Exception:
+        pass
+    return existing
+
+
+def _sort_key(model_name):
+    for separator in ('--epoch_', 'epoch_'):
+        parts = model_name.split(separator)
+        if len(parts) == 2:
+            method_name = parts[0].rstrip('-_')
+            try:
+                epoch_num = int(parts[1].split('-')[0])
+            except ValueError:
+                epoch_num = 0
+            return (method_name, -epoch_num)
+    return (model_name, 0)
+
+
 def do_eval(args):
     os.makedirs(args.save_dir, exist_ok=True)
     task_to_field_names = {
@@ -25,10 +64,12 @@ def do_eval(args):
             continue
         gt_paths = sorted(glob(os.path.join(args.gt_root, data_name, 'gt', '*')))
 
-        tb = pt.PrettyTable()
-        tb.vertical_char = '&'
-        tb.field_names = task_to_field_names.get(config.task, task_to_field_names['Others'])
-        tb.min_width["Method"] = max(max((len(m) for m in args.model_lst), default=40), 40)
+        field_names = task_to_field_names.get(config.task, task_to_field_names['Others'])
+        log_path = os.path.join(args.save_dir, f'{data_name}_eval.log')
+
+        # Load previously stored rows from existing log file
+        all_rows = _load_existing_rows(log_path, field_names)  # method_name -> row_list
+
         for model_name in args.model_lst:
             print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
@@ -45,10 +86,17 @@ def do_eval(args):
                 '.' + format(s, '.3f').split('.')[-1] if s <= 1 else format(s, '<4')
                 for s in scores
             ]
-            records = [data_name, model_name] + scores
-            tb.add_row(records)
-            with open(os.path.join(args.save_dir, f'{data_name}_eval.log'), 'w+') as file_to_write:
-                file_to_write.write(str(tb) + '\n')
+            all_rows[model_name] = [data_name, model_name] + scores
+
+        # Rebuild PrettyTable from all accumulated rows and write log
+        tb = pt.PrettyTable()
+        tb.vertical_char = '&'
+        tb.field_names = field_names
+        tb.min_width["Method"] = max(max((len(m) for m in all_rows.keys()), default=40), 40)
+        for model_name in sorted(all_rows.keys(), key=_sort_key):
+            tb.add_row(all_rows[model_name])
+        with open(log_path, 'w') as f:
+            f.write(str(tb) + '\n')
         print(tb)
 
 
@@ -67,28 +115,16 @@ if __name__ == '__main__':
         has_dis = any('DIS-' in d for d in args.data_lst.split('+'))
         args.metrics = '+'.join(all_metrics if has_dis else all_metrics[:-1])
 
-    def sort_key(model_name):
-        for separator in ('--epoch_', 'epoch_'):
-            parts = model_name.split(separator)
-            if len(parts) == 2:
-                method_name = parts[0].rstrip('-_')
-                try:
-                    epoch_num = int(parts[1].split('-')[0])
-                except ValueError:
-                    epoch_num = 0
-                return (method_name, -epoch_num)
-        return (model_name, 0)
-
     try:
         all_methods = sorted(
             [m for m in os.listdir(args.pred_root) if 'epoch_' in m],
-            key=sort_key
+            key=_sort_key
         )
     except Exception as e:
         print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
         all_methods = sorted(os.listdir(args.pred_root))
 
-    if args.ckpt_folder:
+    if args.ckpt_folder and args.ckpt_folder.lower() != 'all':
         # Derive expected method names using the same logic as inference.py
         ckpt_files = sorted(glob(os.path.join(args.ckpt_folder, '*.pth')))
         expected_prefixes = set()

@@ -297,6 +297,91 @@ class SemanticallyGuidedGateAttnPooled(nn.Module):
         return x_high_freq * gate
 
 
+class SemanticallyGuidedGateAttnEfficient(nn.Module):
+    """Window-based cross-attention SGG: O(N*W^2) complexity, works at all stages."""
+    def __init__(self, semantic_channels, high_freq_channels):
+        super().__init__()
+        self.window_size = getattr(config, 'sgg_window_size', 16)
+
+        attn_dim = max(32, high_freq_channels)
+        num_heads = max(1, attn_dim // 16)
+        self.num_heads = num_heads
+        self.head_dim = attn_dim // num_heads
+        self.attn_dim = attn_dim
+
+        self.q_proj = nn.Sequential(
+            nn.Conv2d(high_freq_channels, attn_dim, 1, bias=False),
+            build_norm_layer(attn_dim, config.norm),
+        )
+        self.kv_proj = nn.Sequential(
+            nn.Conv2d(semantic_channels, attn_dim * 2, 1, bias=False),
+            build_norm_layer(attn_dim * 2, config.norm),
+        )
+        self.out_proj = nn.Conv2d(attn_dim, high_freq_channels, 1, bias=False)
+        self.gate_proj = nn.Conv2d(high_freq_channels, high_freq_channels, 1, bias=True)
+
+        self._init_weights()
+
+    def _init_weights(self):
+        nn.init.constant_(self.gate_proj.bias, 2.0)
+        nn.init.normal_(self.gate_proj.weight, std=0.001)
+        nn.init.zeros_(self.out_proj.weight)
+
+    def _attention(self, q, kv, B, H, W):
+        N = H * W
+        q = q.flatten(2).reshape(B, self.num_heads, self.head_dim, N).transpose(2, 3)
+        kv = kv.flatten(2).reshape(B, 2, self.num_heads, self.head_dim, N).permute(1, 0, 2, 4, 3)
+        k, v = kv.unbind(0)
+        attn_out = F.scaled_dot_product_attention(q, k, v)
+        return attn_out.transpose(2, 3).reshape(B, self.attn_dim, H, W)
+
+    def _window_attention(self, q, kv, B, H, W):
+        ws = self.window_size
+        pad_h = (ws - H % ws) % ws
+        pad_w = (ws - W % ws) % ws
+        if pad_h > 0 or pad_w > 0:
+            q = F.pad(q, (0, pad_w, 0, pad_h))
+            kv = F.pad(kv, (0, pad_w, 0, pad_h))
+        Hp, Wp = H + pad_h, W + pad_w
+        nH, nW = Hp // ws, Wp // ws
+        Bw = B * nH * nW
+        N_win = ws * ws
+
+        q = q.reshape(B, self.attn_dim, nH, ws, nW, ws).permute(0, 2, 4, 1, 3, 5).contiguous().view(Bw, self.attn_dim, N_win)
+        kv = kv.reshape(B, self.attn_dim * 2, nH, ws, nW, ws).permute(0, 2, 4, 1, 3, 5).contiguous().view(Bw, self.attn_dim * 2, N_win)
+
+        q = q.reshape(Bw, self.num_heads, self.head_dim, N_win).transpose(2, 3)
+        kv = kv.reshape(Bw, 2, self.num_heads, self.head_dim, N_win).permute(1, 0, 2, 4, 3)
+        k, v = kv.unbind(0)
+        attn_out = F.scaled_dot_product_attention(q, k, v)
+
+        attn_out = attn_out.transpose(2, 3).reshape(Bw, self.attn_dim, ws, ws)
+        attn_out = attn_out.view(B, nH, nW, self.attn_dim, ws, ws).permute(0, 3, 1, 4, 2, 5).contiguous().view(B, self.attn_dim, Hp, Wp)
+
+        if pad_h > 0 or pad_w > 0:
+            attn_out = attn_out[:, :, :H, :W]
+        return attn_out
+
+    def forward(self, x_semantic, x_high_freq):
+        if x_semantic.shape[-2:] != x_high_freq.shape[-2:]:
+            x_semantic = F.interpolate(x_semantic, size=x_high_freq.shape[-2:], mode='bilinear', align_corners=True)
+
+        B, _, H, W = x_high_freq.shape
+        q = self.q_proj(x_high_freq)
+        kv = self.kv_proj(x_semantic)
+
+        ws = self.window_size
+        if H <= ws and W <= ws:
+            attn_out = self._attention(q, kv, B, H, W)
+        else:
+            attn_out = self._window_attention(q, kv, B, H, W)
+
+        attn_feat = self.out_proj(attn_out)
+        gate = torch.sigmoid(self.gate_proj(attn_feat))
+        return x_high_freq * gate
+
+
+
 class BasicLatBlk(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, ks=1, s=1, p=0):
         super().__init__()

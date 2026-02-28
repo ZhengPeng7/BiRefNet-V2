@@ -11,15 +11,23 @@ class ConfigModel:
         self.dec_ipt_split = self.dec_ipt
         self.dec_ipt_overlap = 0.2  # overlap width for image2patches, 0 means no overlap
         self.dec_ipt_compress = 64  # compress high-dim patch vectors via 1x1 conv, 0 or None to disable
+        # Per-stage channels for InwardReferenceModule (5 stages: decoder 0-3 + final output).
+        # int > 0 → direct channel count; float → ratio of pyramid_neck channel; 0 → disable that stage.
+        self.inward_ref_channels = [96, 96, 96, 96, 96] if self.dec_ipt else None
         self.use_SGG = self.dec_ipt
 
         # Semantically Guided Gate type (for InwardReferenceModule)
         self.sgg_blk = [
-            'SemanticallyGuidedGate0',     # 0: simple, semantic-only gating
-            'SemanticallyGuidedGate1',     # 1: efficient dual-path with channel squeeze
-            'SemanticallyGuidedGate2',     # 2: multi-scale + boundary-aware
-            'SemanticallyGuidedGateAttn',  # 3: cross-attention based gating
-        ][3] if self.use_SGG else None
+            'SemanticallyGuidedGate0',              # 0: simple, semantic-only gating
+            'SemanticallyGuidedGate1',              # 1: efficient dual-path with channel squeeze
+            'SemanticallyGuidedGate2',              # 2: multi-scale + boundary-aware
+            'SemanticallyGuidedGateAttn',           # 3: full cross-attention (O(N^2), stage 4 fallback)
+            'SemanticallyGuidedGateAttnEfficient',  # 4: window cross-attention, fixed ws (O(N*W^2))
+        ][4] if self.use_SGG else None
+        if self.sgg_blk == 'SemanticallyGuidedGateAttnEfficient':
+            self.sgg_window_size = 16           # fixed window size
+        if self.sgg_blk and 'Attn' in self.sgg_blk:
+            self.sgg_fallback_stage4 = None     # None=auto (True for full attn [3]), True/False=explicit
 
         # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
         self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
@@ -34,13 +42,6 @@ class ConfigModel:
             'BasicDecBlkDualBranch_Full',         # 4: full improvements
         ][2]
 
-        # Transformer block for context branch (used by DualBranch decoder blocks)
-        self.transformer_block = [
-            'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
-        ][0]
-
-        self.transformer_depth = [1, 2][0]
-
         self.squeeze_block = [
             '',                                     # 0: no squeeze
             'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
@@ -50,6 +51,11 @@ class ConfigModel:
             'BasicDecBlkDualBranch_MultiScale_x1',  # 5: DualBranch multi-scale boundary + transformer
             'BasicDecBlkDualBranch_Full_x1',        # 6: DualBranch full (edge + multi-scale + cross-branch + transformer)
         ][1]
+        if 'DualBranch' in self.dec_blk or 'DualBranch' in self.squeeze_block:
+            self.transformer_block = [
+                'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
+            ][0]
+            self.transformer_depth = [1, 2][0]
         self.norm = ['LN', 'BN', 'GN'][0]
         self.act = ['GELU', 'ReLU', 'SiLU'][0]
 
