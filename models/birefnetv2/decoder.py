@@ -135,15 +135,12 @@ class Decoder(nn.Module):
                 for i in range(5)
             ]
 
-            # Stage-aware SGG (full-attn needs conv fallback for stage 4; efficient/others work at all stages)
             if self.config.use_SGG:
                 SGG_cls = eval(self.config.sgg_blk)
-                fallback_cfg = getattr(self.config, 'sgg_fallback_stage4', None)
-                needs_fallback = (self.config.sgg_blk == 'SemanticallyGuidedGateAttn') if fallback_cfg is None else fallback_cfg
-                SGG_fallback = SemanticallyGuidedGate1 if needs_fallback else SGG_cls
+                SGG_stage4 = eval(getattr(self.config, 'sgg_blk_stage4', self.config.sgg_blk))
                 gates_semantic_channels = bb_neck_out_channels + [dec_blk_out_channels[3]]
                 gates = [
-                    (SGG_cls if i < 4 else SGG_fallback)(
+                    (SGG_cls if i < 4 else SGG_stage4)(
                         semantic_channels=gates_semantic_channels[i], high_freq_channels=ipt_blk_out_channels[i])
                     if ipt_blk_out_channels[i] > 0 else None
                     for i in range(5)

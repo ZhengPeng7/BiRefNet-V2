@@ -27,7 +27,9 @@ class ConfigModel:
         if self.sgg_blk == 'SemanticallyGuidedGateAttnEfficient':
             self.sgg_window_size = 16           # fixed window size
         if self.sgg_blk and 'Attn' in self.sgg_blk:
-            self.sgg_fallback_stage4 = None     # None=auto (True for full attn [3]), True/False=explicit
+            # Stage 4 gate: full attn [3] must fallback to Gate1; efficient [4] keeps its own gate.
+            # Override to 'SemanticallyGuidedGate1' to force fallback for any Attn variant.
+            self.sgg_blk_stage4 = 'SemanticallyGuidedGate1' if self.sgg_blk == 'SemanticallyGuidedGateAttn' else self.sgg_blk
 
         # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
         self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
