@@ -240,62 +240,6 @@ class SemanticallyGuidedGateAttn(nn.Module):
         return x_high_freq * gate
 
 
-class SemanticallyGuidedGateAttnPooled(nn.Module):
-    """Like GateAttn but pools KV to fixed spatial size for O(N*M) instead of O(N^2)."""
-    def __init__(self, semantic_channels, high_freq_channels, pool_size=32):
-        super().__init__()
-        self.pool_size = pool_size
-
-        attn_dim = max(32, high_freq_channels)
-        num_heads = max(1, attn_dim // 16)
-        self.num_heads = num_heads
-        self.head_dim = attn_dim // num_heads
-        self.attn_dim = attn_dim
-
-        self.q_proj = nn.Sequential(
-            nn.Conv2d(high_freq_channels, attn_dim, 1, bias=False),
-            build_norm_layer(attn_dim, config.norm),
-        )
-        self.kv_proj = nn.Sequential(
-            nn.Conv2d(semantic_channels, attn_dim * 2, 1, bias=False),
-            build_norm_layer(attn_dim * 2, config.norm),
-        )
-        self.out_proj = nn.Conv2d(attn_dim, high_freq_channels, 1, bias=False)
-        self.gate_proj = nn.Conv2d(high_freq_channels, high_freq_channels, 1, bias=True)
-
-        self._init_weights()
-
-    def _init_weights(self):
-        nn.init.constant_(self.gate_proj.bias, 2.0)
-        nn.init.normal_(self.gate_proj.weight, std=0.001)
-        nn.init.zeros_(self.out_proj.weight)
-
-    def forward(self, x_semantic, x_high_freq):
-        if x_semantic.shape[-2:] != x_high_freq.shape[-2:]:
-            x_semantic = F.interpolate(x_semantic, size=x_high_freq.shape[-2:], mode='bilinear', align_corners=True)
-
-        B, _, H, W = x_high_freq.shape
-        N_q = H * W
-
-        ps = self.pool_size
-        if H > ps or W > ps:
-            x_sem_pooled = F.adaptive_avg_pool2d(x_semantic, (min(H, ps), min(W, ps)))
-        else:
-            x_sem_pooled = x_semantic
-        pH, pW = x_sem_pooled.shape[2:]
-        N_kv = pH * pW
-
-        q = self.q_proj(x_high_freq).flatten(2).reshape(B, self.num_heads, self.head_dim, N_q).transpose(2, 3)
-        kv = self.kv_proj(x_sem_pooled).flatten(2).reshape(B, 2, self.num_heads, self.head_dim, N_kv).permute(1, 0, 2, 4, 3)
-        k, v = kv.unbind(0)
-
-        attn_out = F.scaled_dot_product_attention(q, k, v)
-        attn_out = attn_out.transpose(2, 3).reshape(B, self.attn_dim, H, W)
-
-        attn_feat = self.out_proj(attn_out)
-        gate = torch.sigmoid(self.gate_proj(attn_feat))
-        return x_high_freq * gate
-
 
 class SemanticallyGuidedGateAttnEfficient(nn.Module):
     """Window-based cross-attention SGG: O(N*W^2) complexity, works at all stages."""
