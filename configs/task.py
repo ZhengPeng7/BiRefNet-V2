@@ -3,7 +3,7 @@ import os
 
 class ConfigTask:
     def __init__(self, base) -> None:
-        self.task = ['DIS5K', 'COD', 'HRSOD', 'General', 'General-2K', 'Matting'][0]
+        self.task = ['DIS5K', 'COD', 'HRSOD', 'General', 'General-2K', 'Matting', 'PolypSeg'][0]
         self.testsets = {
             # Benchmarks
             'DIS5K': ','.join(['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'][:1]),
@@ -13,6 +13,7 @@ class ConfigTask:
             'General': ','.join(['DIS-VD', 'TE-P3M-500-NP']),
             'General-2K': ','.join(['DIS-VD', 'TE-P3M-500-NP']),
             'Matting': ','.join(['TE-P3M-500-NP', 'TE-AM-2k']),
+            'PolypSeg': ','.join(['TE-Kvasir', 'TE-CVC-ClinicDB', 'TE-CVC-ColonDB', 'TE-CVC-300', 'TE-ETIS']),
         }[self.task]
         task_dir = os.path.join(base.data_root_dir, self.task)
         available_datasets = os.listdir(task_dir) if os.path.isdir(task_dir) else []
@@ -26,4 +27,5 @@ class ConfigTask:
             'General': datasets_all,
             'General-2K': datasets_all,
             'Matting': datasets_all,
+            'PolypSeg': 'TR-PolypSeg',
         }[self.task]

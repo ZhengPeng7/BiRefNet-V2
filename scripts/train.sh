@@ -10,6 +10,7 @@ case "${task}" in
     'General') epochs=200 && save_last=50 && save_step=5 ;;
     'General-2K') epochs=250 && save_last=30 && save_step=2 ;;
     'Matting') epochs=150 && save_last=50 && save_step=5 ;;
+    'PolypSeg') epochs=50 && save_last=20 && save_step=5 ;;
 esac
 
 # Train

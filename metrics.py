@@ -19,6 +19,7 @@ _METRIC_CLASSES = {
     'E': 'EMeasure', 'S': 'SMeasure', 'F': 'FMeasure',
     'MAE': 'MAEMeasure', 'MSE': 'MSEMeasure', 'WF': 'WeightedFMeasure',
     'HCE': 'HCEMeasure', 'MBA': 'MBAMeasure', 'BIoU': 'BIoUMeasure',
+    'Dice': 'DiceMeasure', 'IoU': 'IoUMeasure',
 }
 
 
@@ -44,7 +45,7 @@ def process_metrics_single(data, measures, metrics):
     gt_ary = data['gt']
     pred_ary = data['pred']
 
-    for key in ('E', 'S', 'F', 'MAE', 'MSE', 'WF', 'MBA', 'BIoU'):
+    for key in ('E', 'S', 'F', 'MAE', 'MSE', 'WF', 'MBA', 'BIoU', 'Dice', 'IoU'):
         if key in metrics:
             measures[key].step(pred=pred_ary, gt=gt_ary)
     if 'HCE' in metrics:
@@ -101,6 +102,10 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
                             measures[metric_name].all_max += temp_measures[metric_name].all_max
                         if hasattr(measures[metric_name], 'bious'):
                             measures[metric_name].bious.extend(temp_measures[metric_name].bious)
+                        if hasattr(measures[metric_name], 'dices'):
+                            measures[metric_name].dices.extend(temp_measures[metric_name].dices)
+                        if hasattr(measures[metric_name], 'ious'):
+                            measures[metric_name].ious.extend(temp_measures[metric_name].ious)
     else:
         iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
 
@@ -120,11 +125,13 @@ def collect_results(measures, metrics):
     hce = measures['HCE'].get_results()['hce'] if 'HCE' in metrics else np.float64(-1)
     mba = measures['MBA'].get_results()['mba'] if 'MBA' in metrics else np.float64(-1)
     biou = measures['BIoU'].get_results()['biou'] if 'BIoU' in metrics else {'curve': np.array([np.float64(-1)])}
+    dice = measures['Dice'].get_results()['dice'] if 'Dice' in metrics else np.float64(-1)
+    iou = measures['IoU'].get_results()['iou'] if 'IoU' in metrics else np.float64(-1)
 
-    return (em, sm, fm, mae, mse, wfm, hce, mba, biou)
+    return (em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou)
 
 
-def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE'], verbose=False, num_workers=8):
+def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU'], verbose=False, num_workers=8):
     start_time = time.time()
 
     measures = _create_measures(metrics)
@@ -287,6 +294,40 @@ class MSEMeasure:
     def get_results(self) -> dict:
         mse = np.mean(np.array(self.mses, _TYPE))
         return dict(mse=mse)
+
+
+class DiceMeasure:
+    """Per-image mean Dice (PraNet convention): binarize pred at 0.5, compute Dice per image, then average."""
+    def __init__(self):
+        self.dices = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data(pred, gt)
+        pred_bin = pred >= 0.5
+        inter = np.sum(pred_bin & gt)
+        union_sum = np.sum(pred_bin) + np.sum(gt)
+        dice = (2 * inter + _EPS) / (union_sum + _EPS)
+        self.dices.append(dice)
+
+    def get_results(self) -> dict:
+        return dict(dice=np.mean(np.array(self.dices, _TYPE)))
+
+
+class IoUMeasure:
+    """Per-image mean IoU (PraNet convention): binarize pred at 0.5, compute IoU per image, then average."""
+    def __init__(self):
+        self.ious = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data(pred, gt)
+        pred_bin = pred >= 0.5
+        inter = np.sum(pred_bin & gt)
+        union = np.sum(pred_bin | gt)
+        iou = (inter + _EPS) / (union + _EPS)
+        self.ious.append(iou)
+
+    def get_results(self) -> dict:
+        return dict(iou=np.mean(np.array(self.ious, _TYPE)))
 
 
 class SMeasure:
@@ -779,7 +820,7 @@ class BIoUMeasure:
 
 
 def sort_and_round_scores(task, scores, r=3):
-    em, sm, fm, mae, mse, wfm, hce, mba, biou = scores
+    em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou = scores
     if task in ('DIS5K', 'General', 'General-2K'):
         scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
                   em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
@@ -795,6 +836,11 @@ def sort_and_round_scores(task, scores, r=3):
     elif task == 'Matting':
         scores = [sm.round(r), fm['curve'].max().round(r), em['curve'].mean().round(r), mse.round(5),
                   em['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
+                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+    elif task == 'PolypSeg':
+        # PraNet-convention metrics first: mDice, mIoU, wFβ, Sα, Eφ_max, MAE
+        scores = [dice.round(r), iou.round(r), wfm.round(r), sm.round(r), em['curve'].max().round(r), mae.round(r),
+                  fm['curve'].max().round(r), fm['curve'].mean().round(r), em['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
                   mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
     else:
         scores = [sm.round(r), mae.round(r), em['curve'].max().round(r), em['curve'].mean().round(r),

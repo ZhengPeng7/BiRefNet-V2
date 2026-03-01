@@ -55,6 +55,7 @@ def do_eval(args):
         'General': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'Matting': ["Dataset", "Method", "Smeasure", "maxFm", "meanEm", 'MSE', "maxEm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
         'General-2K': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
+        'PolypSeg': ["Dataset", "Method", "mDice", "mIoU", "wFmeasure", "Smeasure", "maxEm", 'MAE', "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'Others': ["Dataset", "Method", "Smeasure", 'MAE', "maxEm", "meanEm", "maxFm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
     }
     for data_name in args.data_lst.split('+'):
@@ -74,14 +75,14 @@ def do_eval(args):
             print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
 
-            em, sm, fm, mae, mse, wfm, hce, mba, biou = evaluator(
+            em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou = evaluator(
                 gt_paths=gt_paths,
                 pred_paths=pred_paths,
                 metrics=args.metrics.split('+'),
                 verbose=config.verbose_eval,
                 num_workers=8,
             )
-            scores = sort_and_round_scores(config.task, [em, sm, fm, mae, mse, wfm, hce, mba, biou])
+            scores = sort_and_round_scores(config.task, [em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou])
             scores = [
                 '.' + format(s, '.3f').split('.')[-1] if s <= 1 else format(s, '<4')
                 for s in scores
@@ -111,7 +112,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if args.metrics == 'all':
-        all_metrics = ['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE']
+        all_metrics = ['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU']
         has_dis = any('DIS-' in d for d in args.data_lst.split('+'))
         args.metrics = '+'.join(all_metrics if has_dis else all_metrics[:-1])
 
