@@ -106,20 +106,25 @@ class MuonAdamW(Optimizer):
 
 def init_models_optimizers(train_loader, args, device):
     if config.model == 'BiRefNetv2':
-        model = BiRefNetv2(bb_pretrained=not os.path.isfile(str(args.resume)))
+        model = BiRefNetv2(bb_pretrained=not os.path.isfile(str(args.finetune)))
     else:
         print(f'Undefined model: {config.model}.')
         return None
-    if args.resume:
-        if os.path.isfile(args.resume):
-            args.logger.info(f"=> loading checkpoint '{args.resume}'")
-            state_dict = torch.load(args.resume, map_location='cpu', weights_only=True)
+    if args.finetune:
+        if os.path.isfile(args.finetune):
+            args.logger.info(f"=> loading finetune weights: '{args.finetune}'")
+            state_dict = torch.load(args.finetune, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
-            config.epoch_st = int(args.resume.removesuffix('.pth').split('epoch_')[-1]) + 1
         else:
-            args.logger.info(f"=> no checkpoint found at '{args.resume}'")
+            args.logger.info(f"=> finetune weights not found: '{args.finetune}'")
     model = model.to(device)
+    # EMA must be created before compile (deepcopy of uncompiled model)
+    if config.ema_decay > 0:
+        from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+        ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(config.ema_decay))
+    else:
+        ema_model = None
     if config.compile:
         model = torch.compile(model, mode='default')
     if config.precisionHigh:
@@ -139,10 +144,8 @@ def init_models_optimizers(train_loader, args, device):
         total_epochs=args.epochs,
         warmup_epochs=args.warmup_epochs,
         steps_per_epoch=len(train_loader),
-        is_resume=config.epoch_st > 1,
-        resume_epochs=config.epoch_st - 1,
     )
-    return model, optimizer, lr_scheduler
+    return model, optimizer, lr_scheduler, ema_model
 
 
 def _build_one_scheduler(optimizer, sched_type, phase_steps, kwargs):
@@ -182,7 +185,7 @@ def _build_one_scheduler(optimizer, sched_type, phase_steps, kwargs):
 
 
 
-def build_lr_scheduler(optimizer, phases, total_epochs, warmup_epochs, steps_per_epoch, is_resume=False, resume_epochs=0):
+def build_lr_scheduler(optimizer, phases, total_epochs, warmup_epochs, steps_per_epoch):
     """Build a (possibly multi-phase) LR scheduler from a config phase list.
 
     Args:
@@ -191,15 +194,8 @@ def build_lr_scheduler(optimizer, phases, total_epochs, warmup_epochs, steps_per
         total_epochs: total training epochs (e.g. 50)
         warmup_epochs: warmup epoch count (e.g. 5)
         steps_per_epoch: batches per epoch
-        is_resume: whether resuming from checkpoint
-        resume_epochs: number of epochs already completed
     """
-    if is_resume:
-        # Drop warmup phases on resume
-        phases = [p for p in phases if p.get('epochs') != 'warmup']
-
-    total_epochs_effective = total_epochs - resume_epochs
-    total_steps = total_epochs_effective * steps_per_epoch
+    total_steps = total_epochs * steps_per_epoch
     warmup_steps = warmup_epochs * steps_per_epoch
 
     # Pass 1: resolve fixed-duration phases ('warmup' and int)

@@ -17,7 +17,7 @@ esac
 devices=${2:-"0"} && devices=${devices%%,} && devices=${devices##,}
 nproc_per_node=$(($(echo ${devices} | grep -o "," | wc -l) + 1))
 
-resume_weights_path='path_to_a_pth'
+finetune_weights='path_to_a_pth'
 
 echo Training started at $(date)
 echo "${nproc_per_node}-GPU mode received..."
@@ -26,6 +26,6 @@ CUDA_VISIBLE_DEVICES=${devices} \
     train.py \
     --ckpt_dir ckpts/${method} \
     --epochs ${epochs} \
-    --resume ${resume_weights_path}
+    --finetune ${finetune_weights}
 
 echo Training finished at $(date)

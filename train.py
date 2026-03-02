@@ -21,7 +21,7 @@ if pytorch_version_tuple >= (2, 5, 0):
 
 def main():
     parser = argparse.ArgumentParser(description='')
-    parser.add_argument('--resume', default=None, type=str, help='The path to latest checkpoint.')
+    parser.add_argument('--finetune', default=None, type=str, help='Path to pretrained weights for finetuning.')
     parser.add_argument('--epochs', default=120, type=int, help='The number of training epochs.')
     parser.add_argument('--ckpt_dir', default='ckpts/tmp', help='The folder to save ckpts and logs.')
     args = parser.parse_args()
@@ -50,19 +50,20 @@ def main():
         tb_writer = None
 
     train_loader = init_data_loaders(accelerator)
-    model, optimizer, lr_scheduler = init_models_optimizers(train_loader, args, device)
+    model, optimizer, lr_scheduler, ema_model = init_models_optimizers(train_loader, args, device)
     train_loader, model, optimizer, lr_scheduler = accelerator.prepare(train_loader, model, optimizer, lr_scheduler)
     trainer = Trainer(
         train_loader, model, optimizer, lr_scheduler,
         accelerator=accelerator,
         args=args,
         tb_writer=tb_writer,
+        ema_model=ema_model,
     )
 
     for epoch in range(config.epoch_st, args.epochs+1):
         trainer.train_epoch(epoch)
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
-            state_dict = trainer.model.state_dict()
+            state_dict = ema_model.module.state_dict() if ema_model is not None else trainer.model.state_dict()
             torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
         if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
             trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)
