@@ -12,7 +12,7 @@ class ConfigTask:
             # Practical use
             'General': ','.join(['DIS-VD', 'TE-P3M-500-NP']),
             'General-2K': ','.join(['DIS-VD', 'TE-P3M-500-NP']),
-            'Matting': ','.join(['TE-P3M-500-NP', 'TE-AM-2k']),
+            'Matting': ','.join(['TE-P3M-500-P', 'TE-P3M-500-NP']),
             'PolypSeg': ','.join(['TE-Kvasir', 'TE-CVC-ClinicDB', 'TE-CVC-ColonDB', 'TE-CVC-300', 'TE-ETIS']),
         }[self.task]
         task_dir = os.path.join(base.data_root_dir, self.task)
@@ -26,6 +26,6 @@ class ConfigTask:
                       'TR-HRSOD', 'TR-UHRSD', 'TR-DUTS+TR-UHRSD', 'TR-HRSOD+TR-UHRSD'][0],
             'General': datasets_all,
             'General-2K': datasets_all,
-            'Matting': datasets_all,
+            'Matting': 'TR-P3M-10K',
             'PolypSeg': 'TR-PolypSeg',
         }[self.task]

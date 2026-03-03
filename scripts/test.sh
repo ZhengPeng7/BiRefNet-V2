@@ -25,7 +25,7 @@ case "${task}" in
     'HRSOD') metrics='F+MAE+S' ;;
     'General') metrics='F+MAE+S' ;;
     'General-2K') metrics='F+MAE+S' ;;
-    'Matting') metrics='F+MSE+S' ;;
+    'Matting') metrics='SAD+mMSE+MAD+SAD_T+MSE_T+MAD_T+GRAD+CONN+S+F' ;;
     'PolypSeg') metrics='Dice+IoU+WF+S+E+MAE' ;;
 esac
 

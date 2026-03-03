@@ -53,7 +53,8 @@ def do_eval(args):
         'COD': ["Dataset", "Method", "Smeasure", "wFmeasure", "meanFm", "meanEm", "maxEm", 'MAE', "maxFm", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
         'HRSOD': ["Dataset", "Method", "Smeasure", "maxFm", "meanEm", 'MAE', "maxEm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
         'General': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
-        'Matting': ["Dataset", "Method", "Smeasure", "maxFm", "meanEm", 'MSE', "maxEm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
+        'Matting': ["Dataset", "Method", "SAD", "MSE", "MAD", "SAD-T", "MSE-T", "MAD-T", "GRAD", "CONN",
+                    "Smeasure", "maxFm", "meanFm", "adpFm"],
         'General-2K': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'PolypSeg': ["Dataset", "Method", "meanDice", "meanIoU", "wFmeasure", "Smeasure", "maxEm", 'MAE', "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'Others': ["Dataset", "Method", "Smeasure", 'MAE', "maxEm", "meanEm", "maxFm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
@@ -75,18 +76,21 @@ def do_eval(args):
             print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
 
-            em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou = evaluator(
+            results = evaluator(
                 gt_paths=gt_paths,
                 pred_paths=pred_paths,
                 metrics=args.metrics.split('+'),
                 verbose=config.verbose_eval,
                 num_workers=8,
             )
-            scores = sort_and_round_scores(config.task, [em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou])
-            scores = [
-                '.' + format(s, '.3f').split('.')[-1] if s <= 1 else format(s, '<4')
-                for s in scores
-            ]
+            scores = sort_and_round_scores(config.task, results)
+            def _fmt_score(s):
+                if s > 1:
+                    return format(s, '<4')
+                if s < 0.01 and s >= 0:
+                    return '.' + format(s, '.5f').split('.')[-1]
+                return '.' + format(s, '.3f').split('.')[-1]
+            scores = [_fmt_score(s) for s in scores]
             all_rows[model_name] = [data_name, model_name] + scores
 
         # Rebuild PrettyTable from all accumulated rows and write log
@@ -112,9 +116,14 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if args.metrics == 'all':
-        all_metrics = ['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU']
+        all_metrics = ['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'Dice', 'IoU',
+                       'SAD', 'MAD', 'SAD_T', 'MSE_T', 'MAD_T', 'GRAD', 'CONN']
         has_dis = any('DIS-' in d for d in args.data_lst.split('+'))
-        args.metrics = '+'.join(all_metrics if has_dis else all_metrics[:-1])
+        if has_dis:
+            all_metrics.append('HCE')
+        if config.task == 'Matting':
+            all_metrics[all_metrics.index('MSE')] = 'mMSE'
+        args.metrics = '+'.join(all_metrics)
 
     try:
         all_methods = sorted(

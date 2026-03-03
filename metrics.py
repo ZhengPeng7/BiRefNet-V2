@@ -5,9 +5,9 @@ import numpy as np
 import cv2
 from PIL import Image
 from tqdm import tqdm
-from scipy.ndimage import convolve, distance_transform_edt as bwdist
+from scipy.ndimage import convolve, distance_transform_edt as bwdist, gaussian_filter
 from skimage.morphology import skeletonize, disk
-from skimage.measure import label
+from skimage.measure import label, regionprops
 
 from utils.data import load_images_parallel
 
@@ -20,7 +20,12 @@ _METRIC_CLASSES = {
     'MAE': 'MAEMeasure', 'MSE': 'MSEMeasure', 'WF': 'WeightedFMeasure',
     'HCE': 'HCEMeasure', 'MBA': 'MBAMeasure', 'BIoU': 'BIoUMeasure',
     'Dice': 'DiceMeasure', 'IoU': 'IoUMeasure',
+    'SAD': 'SADMeasure', 'MAD': 'MADMeasure', 'mMSE': 'MattingMSEMeasure',
+    'GRAD': 'GRADMeasure', 'CONN': 'CONNMeasure',
+    'SAD_T': 'SADTMeasure', 'MSE_T': 'MSETMeasure', 'MAD_T': 'MADTMeasure',
 }
+
+_MATTING_KEYS = frozenset({'SAD', 'MAD', 'mMSE', 'GRAD', 'CONN', 'SAD_T', 'MSE_T', 'MAD_T'})
 
 
 def _create_measures(metrics):
@@ -44,6 +49,10 @@ def _load_skeleton(gt_path, gt_ary):
 def process_metrics_single(data, measures, metrics):
     gt_ary = data['gt']
     pred_ary = data['pred']
+
+    for key in _MATTING_KEYS:
+        if key in metrics:
+            measures[key].step(pred=pred_ary, gt=gt_ary)
 
     for key in ('E', 'S', 'F', 'MAE', 'MSE', 'WF', 'MBA', 'BIoU', 'Dice', 'IoU'):
         if key in metrics:
@@ -106,6 +115,20 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
                             measures[metric_name].dices.extend(temp_measures[metric_name].dices)
                         if hasattr(measures[metric_name], 'ious'):
                             measures[metric_name].ious.extend(temp_measures[metric_name].ious)
+                        if hasattr(measures[metric_name], 'sads'):
+                            measures[metric_name].sads.extend(temp_measures[metric_name].sads)
+                        if hasattr(measures[metric_name], 'mads'):
+                            measures[metric_name].mads.extend(temp_measures[metric_name].mads)
+                        if hasattr(measures[metric_name], 'grads'):
+                            measures[metric_name].grads.extend(temp_measures[metric_name].grads)
+                        if hasattr(measures[metric_name], 'conns'):
+                            measures[metric_name].conns.extend(temp_measures[metric_name].conns)
+                        if hasattr(measures[metric_name], 'sad_ts'):
+                            measures[metric_name].sad_ts.extend(temp_measures[metric_name].sad_ts)
+                        if hasattr(measures[metric_name], 'mse_ts'):
+                            measures[metric_name].mse_ts.extend(temp_measures[metric_name].mse_ts)
+                        if hasattr(measures[metric_name], 'mad_ts'):
+                            measures[metric_name].mad_ts.extend(temp_measures[metric_name].mad_ts)
     else:
         iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
 
@@ -116,19 +139,30 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
 
 
 def collect_results(measures, metrics):
-    em = measures['E'].get_results()['em'] if 'E' in metrics else {'curve': np.array([np.float64(-1)]), 'adp': np.float64(-1)}
-    sm = measures['S'].get_results()['sm'] if 'S' in metrics else np.float64(-1)
-    fm = measures['F'].get_results()['fm'] if 'F' in metrics else {'curve': np.array([np.float64(-1)]), 'adp': np.float64(-1)}
-    mae = measures['MAE'].get_results()['mae'] if 'MAE' in metrics else np.float64(-1)
-    mse = measures['MSE'].get_results()['mse'] if 'MSE' in metrics else np.float64(-1)
-    wfm = measures['WF'].get_results()['wfm'] if 'WF' in metrics else np.float64(-1)
-    hce = measures['HCE'].get_results()['hce'] if 'HCE' in metrics else np.float64(-1)
-    mba = measures['MBA'].get_results()['mba'] if 'MBA' in metrics else np.float64(-1)
-    biou = measures['BIoU'].get_results()['biou'] if 'BIoU' in metrics else {'curve': np.array([np.float64(-1)])}
-    dice = measures['Dice'].get_results()['dice'] if 'Dice' in metrics else np.float64(-1)
-    iou = measures['IoU'].get_results()['iou'] if 'IoU' in metrics else np.float64(-1)
+    _d1 = np.float64(-1)
+    _curve1 = {'curve': np.array([_d1]), 'adp': _d1}
 
-    return (em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou)
+    results = {
+        'em':    measures['E'].get_results()['em']     if 'E' in metrics else _curve1,
+        'sm':    measures['S'].get_results()['sm']     if 'S' in metrics else _d1,
+        'fm':    measures['F'].get_results()['fm']     if 'F' in metrics else _curve1,
+        'mae':   measures['MAE'].get_results()['mae']  if 'MAE' in metrics else _d1,
+        'mse':   measures['mMSE'].get_results()['mse'] if 'mMSE' in metrics else measures['MSE'].get_results()['mse'] if 'MSE' in metrics else _d1,
+        'wfm':   measures['WF'].get_results()['wfm']   if 'WF' in metrics else _d1,
+        'hce':   measures['HCE'].get_results()['hce']  if 'HCE' in metrics else _d1,
+        'mba':   measures['MBA'].get_results()['mba']  if 'MBA' in metrics else _d1,
+        'biou':  measures['BIoU'].get_results()['biou'] if 'BIoU' in metrics else {'curve': np.array([_d1])},
+        'dice':  measures['Dice'].get_results()['dice'] if 'Dice' in metrics else _d1,
+        'iou':   measures['IoU'].get_results()['iou']  if 'IoU' in metrics else _d1,
+        'sad':   measures['SAD'].get_results()['sad']  if 'SAD' in metrics else _d1,
+        'mad':   measures['MAD'].get_results()['mad']  if 'MAD' in metrics else _d1,
+        'sad_t': measures['SAD_T'].get_results()['sad_t'] if 'SAD_T' in metrics else _d1,
+        'mse_t': measures['MSE_T'].get_results()['mse_t'] if 'MSE_T' in metrics else _d1,
+        'mad_t': measures['MAD_T'].get_results()['mad_t'] if 'MAD_T' in metrics else _d1,
+        'grad':  measures['GRAD'].get_results()['grad'] if 'GRAD' in metrics else _d1,
+        'conn':  measures['CONN'].get_results()['conn'] if 'CONN' in metrics else _d1,
+    }
+    return results
 
 
 def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU'], verbose=False, num_workers=8):
@@ -200,6 +234,10 @@ def _prepare_data(pred: np.ndarray, gt: np.ndarray) -> tuple:
     if pred.max() != pred.min():
         pred = (pred - pred.min()) / (pred.max() - pred.min())
     return pred, gt
+
+
+def _prepare_data_matting(pred: np.ndarray, gt: np.ndarray) -> tuple:
+    return pred.astype(np.float64) / 255.0, gt.astype(np.float64) / 255.0
 
 
 def _get_adaptive_threshold(matrix: np.ndarray, max_value: float = 1) -> float:
@@ -286,10 +324,7 @@ class MSEMeasure:
 
     def step(self, pred: np.ndarray, gt: np.ndarray):
         pred, gt = _prepare_data(pred, gt)
-        self.mses.append(self.cal_mse(pred, gt))
-
-    def cal_mse(self, pred: np.ndarray, gt: np.ndarray) -> float:
-        return np.mean((pred - gt) ** 2)
+        self.mses.append(np.mean((pred - gt) ** 2))
 
     def get_results(self) -> dict:
         mse = np.mean(np.array(self.mses, _TYPE))
@@ -819,8 +854,162 @@ class BIoUMeasure:
         return dict(biou=dict(curve=biou))
 
 
-def sort_and_round_scores(task, scores, r=3):
-    em, sm, fm, mae, mse, wfm, hce, mba, biou, dice, iou = scores
+# ============================================================
+# Matting-specific metrics (P3M convention)
+# ============================================================
+
+class SADMeasure:
+    def __init__(self):
+        self.sads = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data_matting(pred, gt)
+        self.sads.append(np.sum(np.abs(pred - gt)) / 1000)
+
+    def get_results(self) -> dict:
+        return dict(sad=np.mean(np.array(self.sads, _TYPE)))
+
+
+class MADMeasure:
+    def __init__(self):
+        self.mads = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data_matting(pred, gt)
+        self.mads.append(np.mean(np.abs(pred - gt)))
+
+    def get_results(self) -> dict:
+        return dict(mad=np.mean(np.array(self.mads, _TYPE)))
+
+
+class MattingMSEMeasure:
+    def __init__(self):
+        self.mses = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data_matting(pred, gt)
+        self.mses.append(np.mean((pred - gt) ** 2))
+
+    def get_results(self) -> dict:
+        return dict(mse=np.mean(np.array(self.mses, _TYPE)))
+
+
+class SADTMeasure:
+    """SAD in the transition area (non-binary alpha region)."""
+    def __init__(self):
+        self.sad_ts = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        transition = (gt > 0) & (gt < 255)
+        if transition.sum() == 0:
+            self.sad_ts.append(0.0)
+            return
+        pred_f, gt_f = _prepare_data_matting(pred, gt)
+        self.sad_ts.append(np.sum(np.abs(pred_f[transition] - gt_f[transition])) / 1000)
+
+    def get_results(self) -> dict:
+        return dict(sad_t=np.mean(np.array(self.sad_ts, _TYPE)))
+
+
+class MSETMeasure:
+    """MSE in the transition area."""
+    def __init__(self):
+        self.mse_ts = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        transition = (gt > 0) & (gt < 255)
+        n_pixels = float(transition.sum())
+        if n_pixels == 0:
+            self.mse_ts.append(0.0)
+            return
+        pred_f, gt_f = _prepare_data_matting(pred, gt)
+        self.mse_ts.append(np.sum((pred_f[transition] - gt_f[transition]) ** 2) / n_pixels)
+
+    def get_results(self) -> dict:
+        return dict(mse_t=np.mean(np.array(self.mse_ts, _TYPE)))
+
+
+class MADTMeasure:
+    """MAD in the transition area."""
+    def __init__(self):
+        self.mad_ts = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        transition = (gt > 0) & (gt < 255)
+        n_pixels = float(transition.sum())
+        if n_pixels == 0:
+            self.mad_ts.append(0.0)
+            return
+        pred_f, gt_f = _prepare_data_matting(pred, gt)
+        self.mad_ts.append(np.sum(np.abs(pred_f[transition] - gt_f[transition])) / n_pixels)
+
+    def get_results(self) -> dict:
+        return dict(mad_t=np.mean(np.array(self.mad_ts, _TYPE)))
+
+
+class GRADMeasure:
+    """Gradient error (P3M convention): Gaussian derivative sigma=1.4, sum of squared magnitude diff / 10."""
+    def __init__(self):
+        self.grads = []
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data_matting(pred, gt)
+        pred_x = gaussian_filter(pred, sigma=1.4, order=[1, 0], output=np.float32)
+        pred_y = gaussian_filter(pred, sigma=1.4, order=[0, 1], output=np.float32)
+        gt_x = gaussian_filter(gt, sigma=1.4, order=[1, 0], output=np.float32)
+        gt_y = gaussian_filter(gt, sigma=1.4, order=[0, 1], output=np.float32)
+        pred_mag = np.sqrt(pred_x ** 2 + pred_y ** 2)
+        gt_mag = np.sqrt(gt_x ** 2 + gt_y ** 2)
+        self.grads.append(np.sum(np.square(pred_mag - gt_mag)) / 10)
+
+    def get_results(self) -> dict:
+        return dict(grad=np.mean(np.array(self.grads, _TYPE)))
+
+
+class CONNMeasure:
+    """Connectivity error (P3M convention): thresholded CCA with distance transform, step=0.1."""
+    def __init__(self, step=0.1):
+        self.conns = []
+        self.thresh_step = step
+
+    def step(self, pred: np.ndarray, gt: np.ndarray):
+        pred, gt = _prepare_data_matting(pred, gt)
+        h, w = pred.shape
+        thresh_steps = np.arange(0, 1.0 + self.thresh_step, self.thresh_step)
+        l_map = -1 * np.ones((h, w), dtype=np.float32)
+        for i in range(1, thresh_steps.size):
+            pred_th = pred >= thresh_steps[i]
+            gt_th = gt >= thresh_steps[i]
+            label_image = label(pred_th & gt_th, connectivity=1)
+            cc = regionprops(label_image)
+            if len(cc) == 0:
+                continue
+            max_id = np.argmax([c.area for c in cc])
+            coords = cc[max_id].coords
+            omega = np.zeros((h, w), dtype=np.float32)
+            omega[coords[:, 0], coords[:, 1]] = 1
+            flag = (l_map == -1) & (omega == 0)
+            l_map[flag] = thresh_steps[i - 1]
+        l_map[l_map == -1] = 1
+        d_pred = pred - l_map
+        d_gt = gt - l_map
+        phi_pred = 1 - d_pred * (d_pred >= 0.15).astype(np.float32)
+        phi_gt = 1 - d_gt * (d_gt >= 0.15).astype(np.float32)
+        self.conns.append(np.sum(np.abs(phi_pred - phi_gt)) / 1000)
+
+    def get_results(self) -> dict:
+        return dict(conn=np.mean(np.array(self.conns, _TYPE)))
+
+
+def sort_and_round_scores(task, results, r=3):
+    em = results['em']; sm = results['sm']; fm = results['fm']
+    mae = results['mae']; mse = results['mse']; wfm = results['wfm']
+    hce = results['hce']; mba = results['mba']; biou = results['biou']
+    dice = results['dice']; iou = results['iou']
+    sad = results['sad']; mad = results['mad']
+    sad_t = results['sad_t']; mse_t = results['mse_t']; mad_t = results['mad_t']
+    grad = results['grad']; conn = results['conn']
+
     if task in ('DIS5K', 'General', 'General-2K'):
         scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
                   em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
@@ -834,11 +1023,11 @@ def sort_and_round_scores(task, scores, r=3):
                   em['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
                   mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
     elif task == 'Matting':
-        scores = [sm.round(r), fm['curve'].max().round(r), em['curve'].mean().round(r), mse.round(5),
-                  em['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [sad.round(r), mse.round(5), mad.round(5),
+                  sad_t.round(r), mse_t.round(5), mad_t.round(5),
+                  grad.round(r), conn.round(r),
+                  sm.round(r), fm['curve'].max().round(r), fm['curve'].mean().round(r), fm['adp'].round(r),]
     elif task == 'PolypSeg':
-        # PraNet-convention metrics first: mDice, mIoU, wFβ, Sα, Eφ_max, MAE
         scores = [dice.round(r), iou.round(r), wfm.round(r), sm.round(r), em['curve'].max().round(r), mae.round(r),
                   fm['curve'].max().round(r), fm['curve'].mean().round(r), em['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
                   mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
