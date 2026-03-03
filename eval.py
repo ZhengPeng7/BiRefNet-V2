@@ -55,7 +55,7 @@ def do_eval(args):
         'General': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'Matting': ["Dataset", "Method", "Smeasure", "maxFm", "meanEm", 'MSE', "maxEm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
         'General-2K': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
-        'PolypSeg': ["Dataset", "Method", "mDice", "mIoU", "wFmeasure", "Smeasure", "maxEm", 'MAE', "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
+        'PolypSeg': ["Dataset", "Method", "meanDice", "meanIoU", "wFmeasure", "Smeasure", "maxEm", 'MAE', "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
         'Others': ["Dataset", "Method", "Smeasure", 'MAE', "maxEm", "meanEm", "maxFm", "meanFm", "wFmeasure", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
     }
     for data_name in args.data_lst.split('+'):

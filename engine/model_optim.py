@@ -119,12 +119,6 @@ def init_models_optimizers(train_loader, args, device):
         else:
             args.logger.info(f"=> finetune weights not found: '{args.finetune}'")
     model = model.to(device)
-    # EMA must be created before compile (deepcopy of uncompiled model)
-    if config.ema_decay > 0:
-        from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
-        ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(config.ema_decay))
-    else:
-        ema_model = None
     if config.compile:
         model = torch.compile(model, mode='default')
     if config.precisionHigh:
@@ -145,7 +139,7 @@ def init_models_optimizers(train_loader, args, device):
         warmup_epochs=args.warmup_epochs,
         steps_per_epoch=len(train_loader),
     )
-    return model, optimizer, lr_scheduler, ema_model
+    return model, optimizer, lr_scheduler
 
 
 def _build_one_scheduler(optimizer, sched_type, phase_steps, kwargs):

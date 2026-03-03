@@ -9,10 +9,9 @@ from configs.config import config
 
 class Trainer:
     def __init__(
-        self, train_loader, model, optimizer, lr_scheduler, accelerator, args, tb_writer=None, ema_model=None,
+        self, train_loader, model, optimizer, lr_scheduler, accelerator, args, tb_writer=None,
     ):
         self.train_loader, self.model, self.optimizer, self.lr_scheduler = train_loader, model, optimizer, lr_scheduler
-        self.ema_model = ema_model
         self.accelerator = accelerator
         self.args = args
         self.tb_writer = tb_writer
@@ -67,8 +66,6 @@ class Trainer:
         if grad_clip > 0:
             self._grad_norm = self.accelerator.clip_grad_norm_(self.model.parameters(), max_norm=grad_clip)
         self.optimizer.step()
-        if self.ema_model is not None:
-            self.ema_model.update_parameters(self.model)
         return loss_dict
 
     def train_epoch(self, epoch):

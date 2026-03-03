@@ -19,9 +19,18 @@ task=$(python3 -m configs.config --print_task)
 testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
+case "${task}" in
+    'DIS5K') metrics='F+MAE+S' ;;
+    'COD') metrics='F+WF+E+MAE+S' ;;
+    'HRSOD') metrics='F+MAE+S' ;;
+    'General') metrics='F+MAE+S' ;;
+    'General-2K') metrics='F+MAE+S' ;;
+    'Matting') metrics='F+MSE+S' ;;
+    'PolypSeg') metrics='Dice+IoU+WF+S+E+MAE' ;;
+esac
 
 for testset in ${testsets}; do
-    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics 'F+MAE+S' --ckpt_folder ${ckpt_folder}
+    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder}
 done
 
 echo Evaluation finished at $(date)

@@ -7,7 +7,6 @@ class ConfigTrain:
         self.optimizer = ['AdamW', 'Lion', 'Muon'][1]
         self.epoch_st = 1
         self.grad_clip_norm = 1.0
-        self.ema_decay = [0, 0.999, 0.9999][0]      # 0 to disable EMA
 
         # Reusable LR schedule phases
         start_factor, eta_min = 0.1, 1e-6
