@@ -10,6 +10,7 @@ predictions/
 *.mp4
 *.avi
 e_*
+tools/vis_res/
 .vscode
 ckpts/
 preds/

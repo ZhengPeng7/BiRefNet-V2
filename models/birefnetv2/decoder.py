@@ -237,6 +237,7 @@ class Decoder(nn.Module):
             curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
         curr_output = self.decoder_blocks[3](curr_feat)
+
         curr_output = F.interpolate(curr_output, size=x.shape[2:], mode='bilinear', align_corners=True)
 
         if self.config.dec_ipt and '4' in self.inward_refs:

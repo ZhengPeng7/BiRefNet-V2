@@ -105,7 +105,7 @@ class ConfigModel:
             'pvt_v2_b5': 'pvt_v2_b5.pth', 'pvt_v2_b2': 'pvt_v2_b2.pth', 'pvt_v2_b1': 'pvt_v2_b1.pth', 'pvt_v2_b0': 'pvt_v2_b0.pth',
         }
         prefix_to_dir = {'dino_v3': 'DINOv3-timm', 'swin_v1': 'swin', 'pvt_v2': 'pvt'}
-        self.weights = {
+        self.bb_weights = {
             name: os.path.join(self.weights_root_dir, next((d for p, d in prefix_to_dir.items() if p in name), ''), wf)
             for name, wf in model_name_to_weights_file.items()
         }

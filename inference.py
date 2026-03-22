@@ -32,7 +32,7 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
 
     for batch in tqdm(data_loader_test, total=len(data_loader_test), dynamic_ncols=True) if config.verbose_eval else data_loader_test:
         inputs = batch[0].to(device)
-        label_paths = batch[-1]
+        label_paths = batch[2]
 
         with autocast_ctx, torch.no_grad():
             scaled_preds = model(inputs)[-1].sigmoid().to(torch.float32)

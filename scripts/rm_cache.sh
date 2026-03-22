@@ -23,4 +23,7 @@ rm core-*-python-*
 rm -rf images_todo/
 rm -rf predictions/
 
+# Tools cache
+rm -rf tools/vis_res
+
 clear

@@ -24,13 +24,13 @@ class Trainer:
 
     def _train_batch(self, batch):
         loss_dict = {}
-        inputs, gts, class_labels = batch
+        inputs, gts, class_labels = batch[:3]
 
         self.optimizer.zero_grad()
         scaled_preds, class_preds_lst = self.model(
             inputs,
             gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type.startswith('gt_') else None,
-            out_ref_type=config.out_ref_type
+            out_ref_type=config.out_ref_type,
         )
         if config.out_ref:
             (outs_out_ref_preds, outs_out_ref_labels), scaled_preds = scaled_preds

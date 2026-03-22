@@ -11,7 +11,8 @@ from .train import ConfigTrain
 
 class Config:
     def __init__(self) -> None:
-        self.batch_size = 4
+        self.global_batch_size = 8
+        self.batch_size = 4       # per-GPU, adjusted at runtime by train.py based on num_gpus
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2]
         self.compile = True
         self.precisionHigh = True

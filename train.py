@@ -27,7 +27,14 @@ def main():
     args = parser.parse_args()
     args.warmup_epochs = max(5, int(args.epochs * 0.05))
 
-    accelerator = get_accelerator(mixed_precision=config.mixed_precision)
+    # Adjust per-GPU batch size and gradient accumulation to match global_batch_size
+    num_gpus = int(os.environ.get('WORLD_SIZE', torch.cuda.device_count() or 1))
+    per_gpu_bs = min(config.batch_size, config.global_batch_size // num_gpus)
+    per_gpu_bs = max(per_gpu_bs, 1)
+    grad_accum = max(1, config.global_batch_size // (per_gpu_bs * num_gpus))
+    config.batch_size = per_gpu_bs
+
+    accelerator = get_accelerator(mixed_precision=config.mixed_precision, gradient_accumulation_steps=grad_accum)
     device = accelerator.local_process_index
     os.makedirs(args.ckpt_dir, exist_ok=True)
     args.logger = Logger(os.path.join(args.ckpt_dir, "training.log"), accelerator=accelerator)
@@ -40,7 +47,8 @@ def main():
         if key != 'logger':
             args.logger.info(f"  {key}: {value}")
     args.logger.info(accelerator.state)
-    args.logger.info(f'backbone: {config.bb}, freeze_bb: {config.freeze_bb}, batch size: {config.batch_size}.')
+    args.logger.info(f'backbone: {config.bb}, freeze_bb: {config.freeze_bb}.')
+    args.logger.info(f'global_batch_size: {config.global_batch_size}, per_gpu_bs: {per_gpu_bs}, num_gpus: {num_gpus}, grad_accum: {grad_accum}.')
 
     if accelerator.is_main_process:
         tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))
@@ -63,6 +71,10 @@ def main():
         trainer.train_epoch(epoch)
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
             state_dict = trainer.model.state_dict()
+            dtype_map = {'bf16': torch.bfloat16, 'fp16': torch.float16}
+            save_dtype = dtype_map.get(config.mixed_precision)
+            if save_dtype is not None:
+                state_dict = {k: v.to(save_dtype) if v.is_floating_point() else v for k, v in state_dict.items()}
             torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
         if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
             trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)

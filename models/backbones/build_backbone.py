@@ -25,7 +25,7 @@ def build_backbone(bb_name, pretrained=True, params_settings=''):
     return bb
 
 def load_weights(model, model_name):
-    save_model = torch.load(config.weights[model_name], map_location='cpu', weights_only=True)
+    save_model = torch.load(config.bb_weights[model_name], map_location='cpu', weights_only=True)
     model_dict = model.state_dict()
 
     def _filter_matching(source):

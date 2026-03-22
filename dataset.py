@@ -196,4 +196,8 @@ def custom_collate_fn(batch):
     ])
 
     new_batch = [(transform_image(image), transform_label(label), class_label) for image, label, class_label in batch]
-    return data.default_collate(new_batch)
+    images, labels, class_labels = zip(*new_batch)
+    images = data.default_collate(images)
+    labels = data.default_collate(labels)
+    class_labels = data.default_collate(class_labels)
+    return images, labels, class_labels
