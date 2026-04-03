@@ -23,7 +23,7 @@ class ConfigTask:
             'DIS5K': ['DIS-TR', 'DIS-TR+DIS-TE1+DIS-TE2+DIS-TE3+DIS-TE4'][0],
             'COD': 'TR-COD10K+TR-CAMO',
             'HRSOD': ['TR-DUTS', 'TR-DUTS+TR-HRSOD', 'TR-DUTS+TR-HRSOD+TR-UHRSD',
-                      'TR-HRSOD', 'TR-UHRSD', 'TR-DUTS+TR-UHRSD', 'TR-HRSOD+TR-UHRSD'][0],
+                      'TR-DUTS+TR-UHRSD', 'TR-HRSOD+TR-UHRSD', 'TR-HRSOD', 'TR-UHRSD'][4],
             'General': datasets_all,
             'General-2K': datasets_all,
             'Matting': 'TR-P3M-10K',

@@ -157,7 +157,7 @@ class MyData(data.Dataset):
                         array_background[:, :, idx_channel] = random.randint(0, 255)
                 array_foreground_background = array_foreground * array_mask + array_background * (1 - array_mask)
                 image = Image.fromarray(array_foreground_background.astype(np.uint8))
-            image, label = preproc(image, label, preproc_methods=config.preproc_methods)
+            image, label = preproc(image, label, preproc_methods=config.preproc_methods, jitter_params=config.jitter_params)
 
         # At present, we use fixed sizes in inference, instead of consistent dynamic size with training.
         if self.is_train:

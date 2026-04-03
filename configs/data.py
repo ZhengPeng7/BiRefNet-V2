@@ -4,7 +4,8 @@ class ConfigData:
         self.num_workers = min(base.batch_size, 8)
         self.dynamic_size = [None, ((256, 2304), (256, 2304))][0]
         self.background_color_synthesis = False
-        self.preproc_methods = ['flip', 'enhance', 'rotate', 'pepper', 'crop'][:1] if self.background_color_synthesis else []
+        self.preproc_methods = ['flip', 'jitter', 'crop', 'rotate'][:1] if not self.background_color_synthesis else ['flip']
+        self.jitter_params = {'brightness': 0.3, 'contrast': 0.3, 'saturation': 0.3, 'hue': 0.1}
         self.data_aug_bg_replace_prob = 0.1
 
         self.load_all = False
