@@ -106,7 +106,10 @@ class BiRefNetv2(
             out_ref = self._get_out_ref_by_type(x, gts, out_ref_type)
             features.append(out_ref)
         scaled_preds = self.decoder(features)
-        return [scaled_preds, [class_preds]] if self.training else scaled_preds
+        if self.training:
+            bb_feat = x2.detach() if self.config.uniq_of_categ_const else None
+            return [scaled_preds, [class_preds], bb_feat]
+        return scaled_preds
 
     @staticmethod
     def _edge_filter(tensor, filter_fn, **kwargs):

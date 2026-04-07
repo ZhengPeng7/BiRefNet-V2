@@ -3,7 +3,7 @@ import argparse
 from glob import glob
 import prettytable as pt
 
-from metrics import evaluator, sort_and_round_scores
+from metrics import evaluator, sort_scores
 from configs.config import config
 
 
@@ -83,7 +83,7 @@ def do_eval(args):
                 verbose=config.verbose_eval,
                 num_workers=8,
             )
-            scores = sort_and_round_scores(config.task, results)
+            scores = sort_scores(config.task, results)
             def _fmt_score(s):
                 if s > 1:
                     return format(s, '<4')

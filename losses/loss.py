@@ -10,8 +10,13 @@ from losses.cls import ClsLoss
 from losses.dice import DiceLoss
 from losses.focal import FocalLoss
 from losses.bc import BoundaryClosureLoss
+from losses.uniq_of_categ_const import PixelAffinityLoss
 
 from configs.config import config
+
+_uniq_of_categ_const_cls = {
+    'pixel_affinity': PixelAffinityLoss,
+}
 
 
 loss_name_to_class = {
@@ -83,12 +88,14 @@ class PixLoss(nn.Module):
     def __init__(self):
         super().__init__()
         self.lambdas_pix_last = config.lambdas_pix_last
-        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot', 'bc'})
+        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot', 'bc', 'uniq_of_categ_const'})
 
         self.criterions_last = {}
         for loss_name, weight in self.lambdas_pix_last.items():
             if weight > 0:
-                if loss_name == 'ot':
+                if loss_name == 'uniq_of_categ_const':
+                    self.criterions_last[loss_name] = _uniq_of_categ_const_cls[config.uniq_of_categ_const]()
+                elif loss_name == 'ot':
                     self.criterions_last[loss_name] = _create_ot_loss(config)
                 else:
                     self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
@@ -105,7 +112,7 @@ class PixLoss(nn.Module):
             else:
                 self.lambdas_pix_last[k] = 0.0
 
-    def forward(self, scaled_preds, gt, pix_loss_lambda=1.0):
+    def forward(self, scaled_preds, gt, pix_loss_lambda=1.0, bb_feat=None):
         loss = 0.
         loss_dict = {}
 
@@ -114,6 +121,13 @@ class PixLoss(nn.Module):
                 pred_lvl = nn.functional.interpolate(pred_lvl, size=gt.shape[2:], mode='bilinear', align_corners=True)
             pred_lvl = pred_lvl.sigmoid()
             for criterion_name, criterion in self.criterions_last.items():
+                if criterion_name == 'uniq_of_categ_const':
+                    # Only apply to last prediction, requires backbone features
+                    if idx_scaled_pred == len(scaled_preds) - 1 and bb_feat is not None:
+                        _loss = criterion(pred_lvl, bb_feat) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
+                        loss += _loss
+                        loss_dict[criterion_name] = _loss.item()
+                    continue
                 if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds and self.lambdas_pix_last[criterion_name] > 0:
                     continue
                 _loss = criterion(pred_lvl, gt) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda

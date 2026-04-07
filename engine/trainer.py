@@ -27,7 +27,7 @@ class Trainer:
         inputs, gts, class_labels = batch[:3]
 
         self.optimizer.zero_grad()
-        scaled_preds, class_preds_lst = self.model(
+        scaled_preds, class_preds_lst, bb_feat = self.model(
             inputs,
             gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type.startswith('gt_') else None,
             out_ref_type=config.out_ref_type,
@@ -52,7 +52,7 @@ class Trainer:
             loss_cls = self.cls_loss(class_preds_lst, class_labels)
             loss_dict['cls'] = loss_cls.item()
 
-        loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0)
+        loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0, bb_feat=bb_feat)
         loss_dict.update(loss_dict_pix)
         loss_dict['0verall_loss_pix'] = loss_pix.item()
         loss = loss_pix + loss_cls

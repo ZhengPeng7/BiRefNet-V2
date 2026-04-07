@@ -1,5 +1,8 @@
 class ConfigLoss:
     def __init__(self, base) -> None:
+        # Uniqueness of category constraint: penalize semantically inconsistent foreground
+        self.uniq_of_categ_const = [None, 'pixel_affinity'][1]
+
         # Loss weights for pixel-level losses
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
@@ -9,6 +12,7 @@ class ConfigLoss:
                 'ssim': 400 * 1,
                 'bc': 15 * 0,
                 'ot': 300 * 0,
+                'uniq_of_categ_const': 7 * bool(self.uniq_of_categ_const),
 
                 'iou_patch': 0.5 * 0,
                 'mae': 30 * 0,
@@ -24,6 +28,7 @@ class ConfigLoss:
                 'iou': 0.5 * 0,
                 'bc': 15 * 0,
                 'ot': 300 * 0,
+                'uniq_of_categ_const': 7 * bool(self.uniq_of_categ_const),
 
                 'iou_patch': 0.5 * 0,
                 'mae': 100 * 1,

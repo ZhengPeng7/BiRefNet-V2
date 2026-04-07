@@ -1001,7 +1001,7 @@ class CONNMeasure:
         return dict(conn=np.mean(np.array(self.conns, _TYPE)))
 
 
-def sort_and_round_scores(task, results, r=3):
+def sort_scores(task, results):
     em = results['em']; sm = results['sm']; fm = results['fm']
     mae = results['mae']; mse = results['mse']; wfm = results['wfm']
     hce = results['hce']; mba = results['mba']; biou = results['biou']
@@ -1011,29 +1011,29 @@ def sort_and_round_scores(task, results, r=3):
     grad = results['grad']; conn = results['conn']
 
     if task in ('DIS5K', 'General', 'General-2K'):
-        scores = [fm['curve'].max().round(r), wfm.round(r), mae.round(r), sm.round(r), em['curve'].mean().round(r), int(hce.round()),
-                  em['curve'].max().round(r), fm['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [fm['curve'].max(), wfm, mae, sm, em['curve'].mean(), int(hce.round()),
+                  em['curve'].max(), fm['curve'].mean(), em['adp'], fm['adp'],
+                  mba, biou['curve'].max(), biou['curve'].mean(),]
     elif task == 'COD':
-        scores = [sm.round(r), wfm.round(r), fm['curve'].mean().round(r), em['curve'].mean().round(r), em['curve'].max().round(r), mae.round(r),
-                  fm['curve'].max().round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [sm, wfm, fm['curve'].mean(), em['curve'].mean(), em['curve'].max(), mae,
+                  fm['curve'].max(), em['adp'], fm['adp'], int(hce.round()),
+                  mba, biou['curve'].max(), biou['curve'].mean(),]
     elif task == 'HRSOD':
-        scores = [sm.round(r), fm['curve'].max().round(r), em['curve'].mean().round(r), mae.round(r),
-                  em['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r), em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [sm, fm['curve'].max(), em['curve'].mean(), mae,
+                  em['curve'].max(), fm['curve'].mean(), wfm, em['adp'], fm['adp'], int(hce.round()),
+                  mba, biou['curve'].max(), biou['curve'].mean(),]
     elif task == 'Matting':
-        scores = [sad.round(r), mse.round(5), mad.round(5),
-                  sad_t.round(r), mse_t.round(5), mad_t.round(5),
-                  grad.round(r), conn.round(r),
-                  sm.round(r), fm['curve'].max().round(r), fm['curve'].mean().round(r), fm['adp'].round(r),]
+        scores = [sad, mse, mad,
+                  sad_t, mse_t, mad_t,
+                  grad, conn,
+                  sm, fm['curve'].max(), fm['curve'].mean(), fm['adp'],]
     elif task == 'PolypSeg':
-        scores = [dice.round(r), iou.round(r), wfm.round(r), sm.round(r), em['curve'].max().round(r), mae.round(r),
-                  fm['curve'].max().round(r), fm['curve'].mean().round(r), em['curve'].mean().round(r), em['adp'].round(r), fm['adp'].round(r),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [dice, iou, wfm, sm, em['curve'].max(), mae,
+                  fm['curve'].max(), fm['curve'].mean(), em['curve'].mean(), em['adp'], fm['adp'],
+                  mba, biou['curve'].max(), biou['curve'].mean(),]
     else:
-        scores = [sm.round(r), mae.round(r), em['curve'].max().round(r), em['curve'].mean().round(r),
-                  fm['curve'].max().round(r), fm['curve'].mean().round(r), wfm.round(r),
-                  em['adp'].round(r), fm['adp'].round(r), int(hce.round()),
-                  mba.round(r), biou['curve'].max().round(r), biou['curve'].mean().round(r),]
+        scores = [sm, mae, em['curve'].max(), em['curve'].mean(),
+                  fm['curve'].max(), fm['curve'].mean(), wfm,
+                  em['adp'], fm['adp'], int(hce.round()),
+                  mba, biou['curve'].max(), biou['curve'].mean(),]
     return scores
