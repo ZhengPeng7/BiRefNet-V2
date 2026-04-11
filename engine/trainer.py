@@ -16,7 +16,7 @@ class Trainer:
         self.args = args
         self.tb_writer = tb_writer
         if config.out_ref:
-            self.criterion_out_ref = CompositeLoss({'mae': 0.0, 'iou': 0.0, 'bce': 1.0, 'dice': 0.0, 'focal': 0.0,})
+            self.criterion_out_ref = CompositeLoss({'bce': 1.0})
 
         self.pix_loss = PixLoss()
         self.cls_loss = ClsLoss()

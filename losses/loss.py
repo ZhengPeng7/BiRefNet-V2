@@ -1,15 +1,8 @@
 import torch.nn as nn
 
-from losses.iou import IoULoss, PatchIoULoss
+from losses.iou import IoULoss
 from losses.ssim import SSIMLoss
-from losses.ot import DynamicOTBoundaryLoss, DynamicOTRegionLoss, DynamicHybridOTLoss, MultiScaleOTLoss
-from losses.structure import StructureLoss
-from losses.cnt import ContourLoss
-from losses.reg import ThrReg_loss
 from losses.cls import ClsLoss
-from losses.dice import DiceLoss
-from losses.focal import FocalLoss
-from losses.bc import BoundaryClosureLoss
 from losses.uniq_of_categ_const import PixelAffinityLoss
 
 from configs.config import config
@@ -22,85 +15,51 @@ _uniq_of_categ_const_cls = {
 loss_name_to_class = {
     'bce': nn.BCELoss,
     'iou': IoULoss,
-    'iou_patch': PatchIoULoss,
     'ssim': SSIMLoss,
     'mae': nn.L1Loss,
-    'mse': nn.MSELoss,
-    'reg': ThrReg_loss,
-    'cnt': ContourLoss,
-    'structure': StructureLoss,
     'cls': ClsLoss,
-    'ot': DynamicOTBoundaryLoss,
-    'dice': DiceLoss,
-    'focal': FocalLoss,
-    'bc': BoundaryClosureLoss,
 }
 
 
-def _create_ot_loss(cfg):
-    ot_cfg = getattr(cfg, 'ot_config', {})
-    variant = ot_cfg.get('variant', 'boundary')
-    use_multi_scale = ot_cfg.get('multi_scale', False)
-    enhanced_boundary = ot_cfg.get('enhanced_boundary', False)
+class CompositeLoss(nn.Module):
+    def __init__(self, loss_dict):
+        super().__init__()
+        self.weights = {}
+        self.losses = nn.ModuleDict()
 
-    boundary_kwargs = {}
-    if enhanced_boundary:
-        boundary_kwargs['boundary_mode'] = ot_cfg.get('boundary_mode', 'sobel_laplacian')
-        boundary_kwargs['boundary_kernel_sizes'] = ot_cfg.get('boundary_kernel_sizes', [3, 5, 7])
+        for loss_name, weight in loss_dict.items():
+            if weight > 0:
+                self.losses[loss_name] = loss_name_to_class[loss_name]()
+                self.weights[loss_name] = weight
 
-    if variant == 'boundary':
-        base_loss = DynamicOTBoundaryLoss(
-            min_blur=ot_cfg.get('min_blur', 0.01),
-            max_blur=ot_cfg.get('max_blur', 0.05),
-            max_samples=ot_cfg.get('max_samples', 4096),
-            sampling_ratio=ot_cfg.get('sampling_ratio', 0.8),
-            **boundary_kwargs,
-        )
-    elif variant == 'region':
-        base_loss = DynamicOTRegionLoss(
-            blur=ot_cfg.get('max_blur', 0.005),
-            edge_weight=ot_cfg.get('region_edge_weight', 5.0),
-            num_samples=ot_cfg.get('max_samples', 4096),
-            min_blur=ot_cfg.get('min_blur', 0.001),
-            max_blur=ot_cfg.get('max_blur', 0.005),
-            edge_mode=ot_cfg.get('region_edge_mode', 'sobel'),
-            edge_kernel_size=ot_cfg.get('region_edge_kernel_size', 7),
-        )
-    elif variant == 'hybrid':
-        base_loss = DynamicHybridOTLoss(
-            transition_ratio=ot_cfg.get('hybrid_transition_ratio', 0.5),
-            alpha_start=ot_cfg.get('hybrid_alpha_start', 0.3),
-            alpha_end=ot_cfg.get('hybrid_alpha_end', 0.7),
-        )
-    else:
-        base_loss = DynamicOTBoundaryLoss()
+    def forward(self, pred, target):
+        total_loss = 0
+        loss_dict = {}
+        for loss_name, loss_func in self.losses.items():
+            loss_val = loss_func(pred, target)
+            weighted_loss = loss_val * self.weights[loss_name]
+            total_loss += weighted_loss
+            loss_dict[loss_name] = weighted_loss.item()
 
-    if use_multi_scale:
-        return MultiScaleOTLoss(
-            base_ot_loss=base_loss,
-            scale_weights=ot_cfg.get('multi_scale_weights', [0.5, 0.75, 1.0]),
-        )
-
-    return base_loss
+        return total_loss, loss_dict
 
 
 class PixLoss(nn.Module):
     def __init__(self):
         super().__init__()
         self.lambdas_pix_last = config.lambdas_pix_last
-        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'structure', 'cnt', 'ot', 'bc', 'uniq_of_categ_const'})
+        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'uniq_of_categ_const'})
 
         self.criterions_last = {}
         for loss_name, weight in self.lambdas_pix_last.items():
             if weight > 0:
                 if loss_name == 'uniq_of_categ_const':
                     self.criterions_last[loss_name] = _uniq_of_categ_const_cls[config.uniq_of_categ_const]()
-                elif loss_name == 'ot':
-                    self.criterions_last[loss_name] = _create_ot_loss(config)
                 else:
                     self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
 
     def step(self, current_step, total_steps):
+        """Notify losses of training progress for dynamic scheduling (e.g., curriculum learning)."""
         for criterion_name, criterion in self.criterions_last.items():
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)
@@ -135,26 +94,3 @@ class PixLoss(nn.Module):
                 loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
 
         return loss, loss_dict
-
-
-class CompositeLoss(nn.Module):
-    def __init__(self, loss_dict):
-        super().__init__()
-        self.weights = {}
-        self.losses = nn.ModuleDict()
-
-        for loss_name, weight in loss_dict.items():
-            if weight > 0:
-                self.losses[loss_name] = loss_name_to_class[loss_name]()
-                self.weights[loss_name] = weight
-
-    def forward(self, pred, target):
-        total_loss = 0
-        loss_dict = {}
-        for loss_name, loss_func in self.losses.items():
-            loss_val = loss_func(pred, target)
-            weighted_loss = loss_val * self.weights[loss_name]
-            total_loss += weighted_loss
-            loss_dict[loss_name] = weighted_loss.item()
-
-        return total_loss, loss_dict

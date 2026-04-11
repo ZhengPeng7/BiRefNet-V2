@@ -17,13 +17,11 @@ class ConfigModel:
         self.use_SGG = self.dec_ipt
 
         # Semantically Guided Gate type (for InwardReferenceModule)
+        # Ablation (2026-04, exps-final_ablation/): Gate0 (.920), Gate2 (.921), GateAttn (.924 but O(N²)) removed.
         self.sgg_blk = [
-            'SemanticallyGuidedGate0',              # 0: simple, semantic-only gating
-            'SemanticallyGuidedGate1',              # 1: efficient dual-path with channel squeeze
-            'SemanticallyGuidedGate2',              # 2: multi-scale + boundary-aware
-            'SemanticallyGuidedGateAttn',           # 3: full cross-attention (O(N^2), stage 4 fallback)
-            'SemanticallyGuidedGateAttnEfficient',  # 4: window cross-attention, fixed ws (O(N*W^2))
-        ][4] if self.use_SGG else None
+            'SemanticallyGuidedGate1',              # 0: efficient dual-path with channel squeeze
+            'SemanticallyGuidedGateAttnEfficient',  # 1: window cross-attention, fixed ws (O(N*W^2))
+        ][1] if self.use_SGG else None
         if self.sgg_blk == 'SemanticallyGuidedGateAttnEfficient':
             self.sgg_window_size = 16           # fixed window size
         if self.sgg_blk and 'Attn' in self.sgg_blk:
@@ -43,22 +41,22 @@ class ConfigModel:
             'BasicDecBlkDualBranch_Full',         # 4: full improvements
         ][2]
 
+        # Ablation (2026-04, exps-final_ablation/): ResBlk_x4 (.922), ASPP_x3 (.919),
+        #   DualBranch_x1 (.922), DualBranch_Full_x1 (.919) removed — all ≤ baseline .926.
         self.squeeze_block = [
             '',                                     # 0: no squeeze
             'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
-            'ResBlk_x4',                            # 2: residual blocks + ASPP
-            'ASPP_x3',                              # 3: pure ASPP stack
-            'BasicDecBlkDualBranch_x1',             # 4: DualBranch (boundary + transformer)
-            'BasicDecBlkDualBranch_MultiScale_x1',  # 5: DualBranch multi-scale boundary + transformer
-            'BasicDecBlkDualBranch_Full_x1',        # 6: DualBranch full (edge + multi-scale + cross-branch + transformer)
+            'BasicDecBlkDualBranch_MultiScale_x1',  # 2: DualBranch multi-scale boundary + transformer
         ][1]
         if 'DualBranch' in self.dec_blk or 'DualBranch' in self.squeeze_block:
             self.transformer_block = [
                 'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
             ][0]
-            self.transformer_depth = [1, 2][0]
-        self.norm = ['LN', 'BN', 'GN'][0]
-        self.act = ['GELU', 'ReLU', 'SiLU'][0]
+            # Ablation (2026-04, exps-final_ablation/): transformer_depth=2 (.922) removed — no gain over depth=1.
+            self.transformer_depth = 1
+        # Ablation (2026-04, exps-final_ablation/): BN (.893 collapsed), GN (.215 failed), ReLU (.922), SiLU (.923) removed.
+        self.norm = ['LN'][0]
+        self.act = ['GELU'][0]
 
         # Backbone settings
         self.bb = [

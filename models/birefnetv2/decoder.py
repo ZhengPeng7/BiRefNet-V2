@@ -10,8 +10,7 @@ from ..modules.utils import image2patches, get_patch_channels, build_norm_layer,
 from ..modules.layers import (
     SimpleConvs,
     BasicLatBlk,  # noqa: F401 - used via eval(config.lat_blk)
-    SemanticallyGuidedGate0, SemanticallyGuidedGate1, SemanticallyGuidedGate2,  # noqa: F401 - used via eval(config.sgg_blk)
-    SemanticallyGuidedGateAttn, SemanticallyGuidedGateAttnEfficient,  # noqa: F401 - used via eval(config.sgg_blk)
+    SemanticallyGuidedGate1, SemanticallyGuidedGateAttnEfficient,  # noqa: F401 - used via eval(config.sgg_blk)
 )
 from configs.config import config
 

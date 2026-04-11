@@ -79,61 +79,6 @@ class ResBlk(nn.Module):
         return out + residual
 
 
-class BasicDecBlkEdgeAware(nn.Module):
-    def __init__(self, in_channels=64, out_channels=64, inter_channels=64, aspp=True):
-        super().__init__()
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
-
-        self.conv_in = nn.Conv2d(in_channels, inter_channels, 3, 1, padding=1)
-        self.act_in = build_act_layer(config.act)
-        self.aspp = ASPP(in_channels=inter_channels) if aspp else None
-        self.conv_out = nn.Conv2d(inter_channels, out_channels, 3, 1, padding=1)
-        self.norm_in = build_norm_layer(inter_channels, config.norm)
-        self.norm_out = build_norm_layer(out_channels, config.norm)
-
-        sobel_x = torch.FloatTensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]).view(1, 1, 3, 3)
-        sobel_y = torch.FloatTensor([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]).view(1, 1, 3, 3)
-        self.register_buffer('sobel_x', sobel_x)
-        self.register_buffer('sobel_y', sobel_y)
-
-        edge_channels = out_channels // 4
-        self.edge_conv1 = nn.Conv2d(in_channels * 2, edge_channels, 1, 1, 0)
-        self.edge_norm1 = build_norm_layer(edge_channels, config.norm)
-        self.edge_act1 = build_act_layer(config.act)
-        self.edge_conv2 = nn.Conv2d(edge_channels, out_channels, 1, 1, 0)
-        self.fusion = nn.Conv2d(out_channels * 2, out_channels, 1, 1, 0)
-
-        if in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=1, bias=False),
-                build_norm_layer(out_channels, config.norm)
-            )
-        else:
-            self.shortcut = nn.Identity()
-
-    def forward(self, x):
-        identity = self.shortcut(x)
-
-        out = self.conv_in(x)
-        out = self.norm_in(out)
-        out = self.act_in(out)
-        if self.aspp is not None:
-            out = self.aspp(out)
-        out = self.conv_out(out)
-        out = self.norm_out(out)
-
-        C = x.size(1)
-        edge_x = F.conv2d(x, self.sobel_x.repeat(C, 1, 1, 1), padding=1, groups=C)
-        edge_y = F.conv2d(x, self.sobel_y.repeat(C, 1, 1, 1), padding=1, groups=C)
-        edge = torch.cat([edge_x, edge_y], dim=1)
-        edge = self.edge_conv1(edge)
-        edge = self.edge_norm1(edge)
-        edge = self.edge_act1(edge)
-        edge = self.edge_conv2(edge)
-
-        fused = self.fusion(torch.cat([out, edge], dim=1))
-        return fused + identity
-
 
 class BasicDecBlkDualBranch(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64):

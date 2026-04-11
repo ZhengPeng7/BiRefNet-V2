@@ -152,16 +152,6 @@ def _build_one_scheduler(optimizer, sched_type, phase_steps, kwargs):
     cls = getattr(optim.lr_scheduler, sched_type)
     if sched_type == 'CosineAnnealingLR':
         return cls(optimizer, T_max=phase_steps, **kwargs)
-    elif sched_type == 'CosineAnnealingWarmRestarts':
-        # n_cycles: exact cycle count (preferred); T_0: int or float fraction (legacy)
-        n_cycles = kwargs.pop('n_cycles', None)
-        if n_cycles is not None:
-            t0 = phase_steps // n_cycles
-        else:
-            t0 = kwargs.pop('T_0', phase_steps)
-            if isinstance(t0, float) and 0 < t0 < 1:
-                t0 = int(phase_steps * t0)
-        return cls(optimizer, T_0=t0, **kwargs)
     elif sched_type == 'PolynomialLR' and 'eta_min' in kwargs:
         # Native PolynomialLR decays to 0; use LambdaLR to add eta_min floor
         eta_min = kwargs.pop('eta_min')
