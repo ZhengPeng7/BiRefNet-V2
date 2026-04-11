@@ -4,7 +4,8 @@ import math
 class ConfigTrain:
     def __init__(self, base) -> None:
         self.lr = 3e-4 * math.sqrt(base.global_batch_size / 8)
-        self.optimizer = ['AdamW', 'Lion', 'Muon'][1]
+        # Ablation (2026-04): Muon (.914-.918) removed.
+        self.optimizer = ['AdamW', 'Lion'][1]
         self.epoch_st = 1
         self.grad_clip_norm = 1.0
 

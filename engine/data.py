@@ -5,13 +5,10 @@ from configs.config import config
 
 
 def prepare_dataloader(dataset: torch.utils.data.Dataset, batch_size: int, is_train=True):
-    generator = torch.Generator()
-    generator.manual_seed(config.rand_seed)
     return torch.utils.data.DataLoader(
         dataset=dataset, batch_size=batch_size, num_workers=min(config.num_workers, batch_size), pin_memory=True,
         shuffle=is_train, drop_last=True, collate_fn=custom_collate_fn if is_train and config.dynamic_size else None,
         prefetch_factor=2, persistent_workers=False,
-        generator=generator if is_train else None,
     )
 
 

@@ -28,9 +28,7 @@ class ConfigModel:
             # Stage 4 (1024x1024): all Attn variants fallback to Gate1 (validated: gate1s4 > efficient at stage 4).
             self.sgg_blk_stage4 = 'SemanticallyGuidedGate1'
 
-        # GPU memory: [cxt_num, mul_scl_ipt]: [0, 0]-23.7GB, [0, 'cat']-41.6GB, [3, 'cat']-41.6GB
-        self.cxt_num = [0, 3][0]    # multi-scale skip connections from encoder
-        self.mul_scl_ipt = ['', 'add', 'cat'][0]
+        # Ablation (2026-04, exps-final_ablation/): cxt_num=3 (.922), mul_scl_ipt='add' (.923) removed — no gain.
 
         # Decoder block type
         self.dec_blk = [
@@ -85,9 +83,6 @@ class ConfigModel:
             'pvt_v2_b5': [512, 320, 128, 64], 'pvt_v2_b2': [512, 320, 128, 64],
             'pvt_v2_b1': [512, 320, 128, 64], 'pvt_v2_b0': [256, 160, 64, 32],
         }[self.bb]
-        if self.mul_scl_ipt == 'cat':
-            self.lateral_channels_in_collection = [channel * 2 for channel in self.lateral_channels_in_collection]
-        self.cxt = self.lateral_channels_in_collection[1:][::-1][-self.cxt_num:] if self.cxt_num else []    # context features from encoder
 
         self.lat_blk = 'BasicLatBlk'
         self.dec_channels_inter = ['fixed', 'adap'][0]

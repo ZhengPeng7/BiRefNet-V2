@@ -82,7 +82,7 @@ class Decoder(nn.Module):
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)
 
         if self.use_pyramid_neck:
-            self.manually_controlled_decoder_in_channels = [c * (1 + int(self.config.mul_scl_ipt == 'cat')) for c in (1536, 768, 384, 192)]
+            self.manually_controlled_decoder_in_channels = [1536, 768, 384, 192]
             self.pyramid_necks = nn.ModuleList([
                 LateralBlock(channels[i], self.manually_controlled_decoder_in_channels[i])
                 for i in range(4)
