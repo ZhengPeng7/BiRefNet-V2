@@ -10,7 +10,7 @@ class ConfigLoss:
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,
-                'iou': 4 * 1,
+                'iou': 2 * 1,
                 'ssim': 400 * 1,
                 'uniq_of_categ_const': 7 * bool(self.uniq_of_categ_const),
             }

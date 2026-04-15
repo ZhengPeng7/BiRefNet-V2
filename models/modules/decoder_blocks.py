@@ -10,7 +10,7 @@ from configs.config import config
 class BasicDecBlk(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64, aspp=False):
         super().__init__()
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
+        inter_channels = config.dec_channels_inter
         self.conv_in = nn.Conv2d(in_channels, inter_channels, 3, 1, padding=1)
         self.act_in = build_act_layer(config.act)
         self.aspp = ASPP(in_channels=inter_channels) if aspp else None
@@ -45,7 +45,7 @@ class ResBlk(nn.Module):
         super().__init__()
         if out_channels is None:
             out_channels = in_channels
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
+        inter_channels = config.dec_channels_inter
 
         self.norm_in = build_norm_layer(in_channels, config.norm)
         self.act_in = build_act_layer(config.act)
@@ -83,7 +83,7 @@ class ResBlk(nn.Module):
 class BasicDecBlkDualBranch(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64):
         super().__init__()
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
+        inter_channels = config.dec_channels_inter
 
         self.conv_in = nn.Conv2d(in_channels, inter_channels, 1, 1, 0)
         self.norm_in = build_norm_layer(inter_channels, config.norm)
@@ -125,7 +125,7 @@ class BasicDecBlkDualBranch(nn.Module):
 class BasicDecBlkDualBranch_MultiScale(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64):
         super().__init__()
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
+        inter_channels = config.dec_channels_inter
 
         self.conv_in = nn.Conv2d(in_channels, inter_channels, 1, 1, 0)
         self.norm_in = build_norm_layer(inter_channels, config.norm)
@@ -211,7 +211,7 @@ class BasicDecBlkDualBranch_MultiScale(nn.Module):
 class BasicDecBlkDualBranch_Full(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64):
         super().__init__()
-        inter_channels = in_channels // 4 if config.dec_channels_inter == 'adap' else 64
+        inter_channels = config.dec_channels_inter
 
         self.conv_in = nn.Conv2d(in_channels, inter_channels, 1, 1, 0)
         self.norm_in = build_norm_layer(inter_channels, config.norm)

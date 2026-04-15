@@ -85,7 +85,7 @@ class ConfigModel:
         }[self.bb]
 
         self.lat_blk = 'BasicLatBlk'
-        self.dec_channels_inter = ['fixed', 'adap'][0]
+        self.dec_channels_inter = 64    # decoder block internal bottleneck channels
         self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
         self.model = 'BiRefNetv2'
 

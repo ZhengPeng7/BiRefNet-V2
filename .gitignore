@@ -11,6 +11,7 @@ predictions/
 *.avi
 e_*
 tools/vis_res/
+tools/data/
 .vscode
 ckpts/
 preds/
