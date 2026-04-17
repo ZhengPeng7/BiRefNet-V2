@@ -169,7 +169,7 @@ class Decoder(nn.Module):
             if self.config.out_ref:
                 _N = 16
                 self.outward_refs = nn.ModuleList([
-                    OutwardReferenceModule(dec_blk_out_channels[i], _N, self.config.norm, self.config.act)
+                    OutwardReferenceModule(dec_blk_out_channels[i], _N, self.config.norm, self.config.act, boundary_aware=self.config.out_ref_boundary_aware)
                     for i in range(3)
                 ])
 

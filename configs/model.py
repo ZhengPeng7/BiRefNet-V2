@@ -6,6 +6,7 @@ class ConfigModel:
         self.ms_supervision = True
         self.out_ref = self.ms_supervision
         self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][2] if self.out_ref else None
+        self.out_ref_boundary_aware = True  # OutwardReferenceModule: add boundary_conv branch + fusion when True
 
         self.dec_ipt = True
         self.dec_ipt_split = self.dec_ipt

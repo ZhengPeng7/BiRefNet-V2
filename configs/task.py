@@ -6,7 +6,7 @@ class ConfigTask:
         self.task = ['DIS5K', 'COD', 'HRSOD', 'General', 'General-2K', 'Matting', 'PolypSeg'][0]
         self.testsets = {
             # Benchmarks
-            'DIS5K': ','.join(['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'][:1]),
+            'DIS5K': ','.join(['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'][:]),
             'COD': ','.join(['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K']),
             'HRSOD': ','.join(['DAVIS-S', 'TE-HRSOD', 'TE-UHRSD', 'DUT-OMRON', 'TE-DUTS'][:2]),
             # Practical use
@@ -22,8 +22,9 @@ class ConfigTask:
         self.training_set = {
             'DIS5K': ['DIS-TR', 'DIS-TR+DIS-TE1+DIS-TE2+DIS-TE3+DIS-TE4'][0],
             'COD': 'TR-COD10K+TR-CAMO',
-            'HRSOD': ['TR-DUTS', 'TR-DUTS+TR-HRSOD', 'TR-DUTS+TR-HRSOD+TR-UHRSD',
-                      'TR-DUTS+TR-UHRSD', 'TR-HRSOD+TR-UHRSD', 'TR-HRSOD', 'TR-UHRSD'][4],
+            'HRSOD': ['TR-HRSOD+TR-UHRSD', 'TR-DUTS',
+                      'TR-DUTS+TR-HRSOD', 'TR-DUTS+TR-HRSOD+TR-UHRSD', 'TR-DUTS+TR-UHRSD',
+                      'TR-HRSOD', 'TR-UHRSD', 's3od'][0],
             'General': datasets_all,
             'General-2K': datasets_all,
             'Matting': 'TR-P3M-10K',
