@@ -3,6 +3,15 @@ class ConfigLoss:
         # Uniqueness of category constraint: penalize semantically inconsistent foreground
         self.uniq_of_categ_const = [None, 'pixel_affinity'][1]
 
+        # WBCE global hyperparameters (used whenever 'wbce' appears in any loss dict below).
+        self.wbce_sigma_px = 30
+        self.wbce_clip_px = 50
+
+        # OutwardReference loss composition: dict of {loss_name: weight}, routed through
+        # loss_name_to_class. Supports any mix, e.g. {'bce': 1.0}, {'wbce': 1.0},
+        # or {'bce': 0.5, 'wbce': 0.5}. Default = original BCE.
+        self.or_loss = {'bce': 1.0}
+
         # Loss weights for pixel-level losses
         # Ablation (2026-04, exps-final_ablation/): the following losses were tested and removed —
         #   OT loss (.922), BoundaryClosureLoss (.922), StructureLoss (.920), ContourLoss (.925),

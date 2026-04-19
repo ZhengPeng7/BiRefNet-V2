@@ -16,7 +16,8 @@ class Trainer:
         self.args = args
         self.tb_writer = tb_writer
         if config.out_ref:
-            self.criterion_out_ref = CompositeLoss({'bce': 1.0})
+            # config.or_loss is a dict like {'bce': 1.0} or {'bce': 0.5, 'wbce': 0.5}.
+            self.criterion_out_ref = CompositeLoss(config.or_loss)
 
         self.pix_loss = PixLoss()
         self.cls_loss = ClsLoss()

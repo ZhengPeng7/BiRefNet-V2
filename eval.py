@@ -46,6 +46,19 @@ def _sort_key(model_name):
     return (model_name, 0)
 
 
+def _build_and_save_table(log_path, field_names, all_rows):
+    """Rebuild table from all_rows, overwrite log file. Returns table for printing."""
+    tb = pt.PrettyTable()
+    tb.vertical_char = '&'
+    tb.field_names = field_names
+    tb.min_width["Method"] = max(max((len(m) for m in all_rows.keys()), default=40), 40)
+    for model_name in sorted(all_rows.keys(), key=_sort_key):
+        tb.add_row(all_rows[model_name])
+    with open(log_path, 'w') as f:
+        f.write(str(tb) + '\n')
+    return tb
+
+
 def do_eval(args):
     os.makedirs(args.save_dir, exist_ok=True)
     task_to_field_names = {
@@ -72,9 +85,18 @@ def do_eval(args):
         # Load previously stored rows from existing log file
         all_rows = _load_existing_rows(log_path, field_names)  # method_name -> row_list
 
+        tb = None
         for model_name in args.model_lst:
-            print(f'\tEvaluating model: {model_name}...')
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
+
+            # Skip already-evaluated methods (match by exact method name from log).
+            # Safe because inference is deterministic: same method name → same ckpt → identical preds.
+            # Escape hatch: --force re-evaluates all; or delete the log file for a fresh start.
+            if not args.force and model_name in all_rows:
+                print(f'\tSkipping model (already evaluated): {model_name}')
+                continue
+
+            print(f'\tEvaluating model: {model_name}...')
 
             results = evaluator(
                 gt_paths=gt_paths,
@@ -93,16 +115,11 @@ def do_eval(args):
             scores = [_fmt_score(s) for s in scores]
             all_rows[model_name] = [data_name, model_name] + scores
 
-        # Rebuild PrettyTable from all accumulated rows and write log
-        tb = pt.PrettyTable()
-        tb.vertical_char = '&'
-        tb.field_names = field_names
-        tb.min_width["Method"] = max(max((len(m) for m in all_rows.keys()), default=40), 40)
-        for model_name in sorted(all_rows.keys(), key=_sort_key):
-            tb.add_row(all_rows[model_name])
-        with open(log_path, 'w') as f:
-            f.write(str(tb) + '\n')
-        print(tb)
+            # Incremental save after each model so a Ctrl-C doesn't lose completed results.
+            tb = _build_and_save_table(log_path, field_names, all_rows)
+
+        if tb is not None:
+            print(tb)
 
 
 if __name__ == '__main__':
@@ -113,6 +130,7 @@ if __name__ == '__main__':
     parser.add_argument('--save_dir', type=str, help='directory to save results', default='e_results')
     parser.add_argument('--metrics', type=str, help='candidate competitors', default='+'.join(['S', 'MAE']))
     parser.add_argument('--ckpt_folder', type=str, default=None, help='Only evaluate methods from this ckpt folder (matches inference.py --ckpt_folder)')
+    parser.add_argument('--force', action='store_true', help='Re-evaluate all methods, even if already in log file (default: skip methods whose method name is already in the log)')
     args = parser.parse_args()
 
     if args.metrics == 'all':

@@ -20,7 +20,7 @@ testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
 case "${task}" in
-    'DIS5K') metrics='F+MAE+S+E+HCE' ;;
+    'DIS5K') metrics='F+MAE+S+HCE' ;;
     'COD') metrics='F+WF+E+MAE+S' ;;
     'HRSOD') metrics='F+MAE+S+E' ;;
     'General') metrics='F+MAE+S' ;;

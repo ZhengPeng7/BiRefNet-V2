@@ -31,7 +31,12 @@ class InwardReferenceModule(nn.Module):
 
 
 class OutwardReferenceModule(nn.Module):
-    def __init__(self, in_channels, hidden_channels, norm, act, boundary_aware=True):
+    """OR module. Config toggle `or_inject` chooses between two forms of refined_features:
+        - True  (original): refined = features * (1 + sigmoid(gdt_convs_attn(feat)))
+        - False (pure aux): refined = features (OR only contributes boundary supervision)
+    """
+    def __init__(self, in_channels, hidden_channels, norm, act,
+                 boundary_aware=True, or_inject=True):
         super().__init__()
         self.gdt_convs = nn.Sequential(
             nn.Conv2d(in_channels, hidden_channels, 3, 1, 1, bias=False),
@@ -49,24 +54,31 @@ class OutwardReferenceModule(nn.Module):
             )
             self.fusion = nn.Conv2d(hidden_channels + hidden_channels // 2, hidden_channels, 1)
         self.gdt_convs_pred = nn.Sequential(nn.Conv2d(hidden_channels, 1, 1, 1, 0))
-        self.gdt_convs_attn = nn.Sequential(nn.Conv2d(hidden_channels, in_channels, 1, 1, 0))
+        self.or_inject = or_inject
+        if self.or_inject:
+            self.gdt_convs_attn = nn.Sequential(nn.Conv2d(hidden_channels, in_channels, 1, 1, 0))
 
     def forward(self, features, supervision_map=None, out_ref=None, training=False):
         gdt_features = self.gdt_convs(features)
         if self.boundary_aware:
             boundary_features = self.boundary_conv(features)
-            enhanced_features = self.fusion(torch.cat([gdt_features, boundary_features], dim=1))
-            features_for_pred = enhanced_features
+            features_for_pred = self.fusion(torch.cat([gdt_features, boundary_features], dim=1))
         else:
             features_for_pred = gdt_features
+
         gdt_pred = None
         gdt_label = None
         if training and supervision_map is not None and out_ref is not None:
-            gdt_label = out_ref * F.interpolate(supervision_map, size=out_ref.shape[2:], mode='bilinear', align_corners=True).sigmoid()
             gdt_pred = self.gdt_convs_pred(features_for_pred).sigmoid()
+            gdt_label = out_ref * F.interpolate(
+                supervision_map, size=out_ref.shape[2:], mode='bilinear', align_corners=True
+            ).sigmoid()
 
-        gdt_attn = self.gdt_convs_attn(features_for_pred).sigmoid()
-        refined_features = features * (1 + gdt_attn)
+        if self.or_inject:
+            gdt_attn = self.gdt_convs_attn(features_for_pred).sigmoid()
+            refined_features = features * (1 + gdt_attn)
+        else:
+            refined_features = features
 
         return refined_features, gdt_pred, gdt_label
 
@@ -169,7 +181,11 @@ class Decoder(nn.Module):
             if self.config.out_ref:
                 _N = 16
                 self.outward_refs = nn.ModuleList([
-                    OutwardReferenceModule(dec_blk_out_channels[i], _N, self.config.norm, self.config.act, boundary_aware=self.config.out_ref_boundary_aware)
+                    OutwardReferenceModule(
+                        dec_blk_out_channels[i], _N, self.config.norm, self.config.act,
+                        boundary_aware=self.config.out_ref_boundary_aware,
+                        or_inject=self.config.or_inject,
+                    )
                     for i in range(3)
                 ])
 

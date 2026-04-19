@@ -8,6 +8,10 @@ class ConfigModel:
         self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][2] if self.out_ref else None
         self.out_ref_boundary_aware = True  # OutwardReferenceModule: add boundary_conv branch + fusion when True
 
+        # OR feature-injection toggle (original OR multiplicatively modulates decoder features
+        # via features * (1 + sigmoid(gdt_convs_attn))). False → OR becomes pure aux head.
+        self.or_inject = True
+
         self.dec_ipt = True
         self.dec_ipt_split = self.dec_ipt
         self.dec_ipt_overlap = 0.2  # overlap width for image2patches, 0 means no overlap
