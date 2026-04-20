@@ -1,4 +1,4 @@
-# <p align=center>`BiRefNetv2`</p>
+# <p align=center>`BiRefNet2`</p>
 
 
 ## Upgrades

@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from dataset import MyData
-from models.birefnetv2 import BiRefNetv2
+from models.birefnet2 import BiRefNet2
 from utils import save_tensor_img, check_state_dict
 from configs.config import config
 
@@ -70,8 +70,8 @@ def main(args):
     else:
         print(f'Testing with model {args.ckpt}')
 
-    if config.model == 'BiRefNetv2':
-        model = BiRefNetv2(bb_pretrained=False)
+    if config.model == 'BiRefNet2':
+        model = BiRefNet2(bb_pretrained=False)
     else:
         print(f'Undefined model: {config.model}.')
         return

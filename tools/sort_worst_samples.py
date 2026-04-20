@@ -7,14 +7,14 @@ Given prediction folder(s), this script:
 3. Saves top-N worst samples as horizontal concat images (original | GT | pred_1 [| pred_2 | ...])
 
 Usage:
-    cd BiRefNetv2
+    cd BiRefNet2
 
     # Auto-detect pred_root and datasets from config:
     python tools/sort_worst_samples.py
 
     # Specify pred_root and datasets manually:
     python tools/sort_worst_samples.py \
-        --pred_root e_preds/BiRefNetv2--epoch_50 \
+        --pred_root e_preds/BiRefNet2--epoch_50 \
         --dataset DIS-VD DIS-TE1 \
         --top_n 10
 

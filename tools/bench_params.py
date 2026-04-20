@@ -2,9 +2,9 @@
 
 Usage:
     conda activate cv
-    python tools/bench_params.py --model BiRefNetv2
-    python tools/bench_params.py --model BiRefNetv2 --macs-resolution 1024
-    python tools/bench_params.py --model BiRefNetv2 --no-macs   # skip MACs (CPU-only)
+    python tools/bench_params.py --model BiRefNet2
+    python tools/bench_params.py --model BiRefNet2 --macs-resolution 1024
+    python tools/bench_params.py --model BiRefNet2 --no-macs   # skip MACs (CPU-only)
 """
 import argparse
 
@@ -40,7 +40,7 @@ def measure_gmacs(model, resolution: int) -> float:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNetv2')
+    parser.add_argument('--model', default='BiRefNet2')
     parser.add_argument('--macs-resolution', type=int, default=1024,
                         help='Resolution at which to measure MACs (default: 1024).')
     parser.add_argument('--no-macs', action='store_true', help='Skip MACs measurement.')

@@ -92,7 +92,7 @@ class ConfigModel:
         self.lat_blk = 'BasicLatBlk'
         self.dec_channels_inter = 64    # decoder block internal bottleneck channels
         self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
-        self.model = 'BiRefNetv2'
+        self.model = 'BiRefNet2'
 
         self.weights_root_dir = os.path.join(base.sys_home_dir, 'weights/cv')
         model_name_to_weights_file = {

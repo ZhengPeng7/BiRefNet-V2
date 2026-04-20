@@ -5,8 +5,8 @@ Captures OOM and records the largest passing resolution.
 
 Usage:
     conda activate cv
-    python tools/bench_max_res.py --model BiRefNetv2 --bs 1
-    python tools/bench_max_res.py --model BiRefNetv2 --bs 1 --resolutions 1024 1280 1536
+    python tools/bench_max_res.py --model BiRefNet2 --bs 1
+    python tools/bench_max_res.py --model BiRefNet2 --bs 1 --resolutions 1024 1280 1536
 """
 import argparse
 import gc
@@ -60,7 +60,7 @@ def try_train_step(model, bs: int, resolution: int) -> tuple[bool, float]:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNetv2')
+    parser.add_argument('--model', default='BiRefNet2')
     parser.add_argument('--bs', type=int, default=1)
     parser.add_argument(
         '--resolutions', type=int, nargs='+',

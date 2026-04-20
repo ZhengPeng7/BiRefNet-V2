@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run script
 # Settings of training & test for different tasks.
-method=${1:-"BiRefNetv2"}
+method=${1:-"BiRefNet2"}
 task=$(python3 -m configs.config --print_task)
 case "${task}" in
     'DIS5K') epochs=50 && save_last=20 && save_step=5 ;;

@@ -16,11 +16,11 @@ from .decoder import Decoder
 from utils import get_model_complexity, get_model_speed, generate_gt_gdt
 
 
-class BiRefNetv2(
+class BiRefNet2(
     nn.Module,
     PyTorchModelHubMixin,
-    library_name="birefnetv2",
-    repo_url="https://github.com/ZhengPeng7/BiRefNetv2",
+    library_name="birefnet2",
+    repo_url="https://github.com/ZhengPeng7/BiRefNet2",
     tags=['Image Segmentation', 'Background Removal', 'Mask Generation', 'Dichotomous Image Segmentation', 'Camouflaged Object Detection', 'Salient Object Detection']
 ):
     def __init__(self, bb_pretrained=True):

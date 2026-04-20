@@ -11,7 +11,7 @@ mkdir ../${repo}/losses
 mkdir ../${repo}/tools
 mkdir ../${repo}/models
 mkdir ../${repo}/models/backbones
-mkdir ../${repo}/models/birefnetv2
+mkdir ../${repo}/models/birefnet2
 mkdir ../${repo}/models/modules
 
 echo "$(pwd) -> ../${repo}"
@@ -27,6 +27,6 @@ cp ./tools/*.py ../${repo}/tools
 # cp ./tools/*.ipynb ../${repo}/tools
 cp ./models/*.py ../${repo}/models
 cp ./models/backbones/*.py ../${repo}/models/backbones
-cp ./models/birefnetv2/*.py ../${repo}/models/birefnetv2
+cp ./models/birefnet2/*.py ../${repo}/models/birefnet2
 cp ./models/modules/*.py ../${repo}/models/modules
 cp -r ./.git* ../${repo}

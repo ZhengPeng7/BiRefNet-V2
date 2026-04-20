@@ -3,13 +3,13 @@ import torch
 import torch.optim as optim
 
 from utils import check_state_dict
-from models.birefnetv2 import BiRefNetv2
+from models.birefnet2 import BiRefNet2
 from configs.config import config
 
 
 def init_models_optimizers(train_loader, args, device):
-    if config.model == 'BiRefNetv2':
-        model = BiRefNetv2(bb_pretrained=not os.path.isfile(str(args.finetune)))
+    if config.model == 'BiRefNet2':
+        model = BiRefNet2(bb_pretrained=not os.path.isfile(str(args.finetune)))
     else:
         print(f'Undefined model: {config.model}.')
         return None
