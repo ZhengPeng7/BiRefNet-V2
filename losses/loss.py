@@ -46,6 +46,7 @@ class WBCELoss(nn.Module):
 loss_name_to_class = {
     'bce': nn.BCELoss,
     'wbce': WBCELoss,
+    'smooth_l1': nn.SmoothL1Loss,
     'iou': IoULoss,
     'ssim': SSIMLoss,
     'mae': nn.L1Loss,
