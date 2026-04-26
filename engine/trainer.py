@@ -1,7 +1,6 @@
 import torch
-import torch.nn.functional as F
 
-from losses.loss import PixLoss, CompositeLoss
+from losses.loss import PixLoss
 from losses.cls import ClsLoss
 from utils import AverageMeter
 from configs.config import config
@@ -15,9 +14,9 @@ class Trainer:
         self.accelerator = accelerator
         self.args = args
         self.tb_writer = tb_writer
-        if config.out_ref:
-            # config.or_loss is a dict like {'bce': 1.0} or {'bce': 0.5, 'wbce': 0.5}.
-            self.criterion_out_ref = CompositeLoss(config.or_loss)
+
+        # Unwrap so we can reach the OR strategy after accelerator.prepare() wraps the model.
+        self.or_module = accelerator.unwrap_model(model).decoder.or_module
 
         self.pix_loss = PixLoss()
         self.cls_loss = ClsLoss()
@@ -28,22 +27,11 @@ class Trainer:
         inputs, gts, class_labels = batch[:3]
 
         self.optimizer.zero_grad()
-        scaled_preds, class_preds_lst, bb_feat = self.model(
-            inputs,
-            gts=gts if isinstance(config.out_ref_type, str) and config.out_ref_type.startswith('gt_') else None,
-            out_ref_type=config.out_ref_type,
-        )
-        if config.out_ref:
-            (outs_out_ref_preds, outs_out_ref_labels), scaled_preds = scaled_preds
-            loss_out_ref = 0
-            loss_out_ref_dict = {}
-            for p, gt in zip(outs_out_ref_preds, outs_out_ref_labels):
-                if p.shape[-2:] != gt.shape[-2:]:
-                    p = F.interpolate(p, size=gt.shape[2:], mode='bilinear', align_corners=True)
-                _loss, _dict = self.criterion_out_ref(p, gt)
-                loss_out_ref += _loss
-                for k, v in _dict.items():
-                    loss_out_ref_dict[k] = loss_out_ref_dict.get(k, 0.) + v
+        scaled_preds, class_preds_lst, bb_feat, or_auxes = self.model(inputs, gts=gts)
+
+        loss_out_ref = None
+        if self.or_module is not None:
+            loss_out_ref, loss_out_ref_dict = self.or_module.compute_loss(or_auxes)
             loss_dict['out_ref'] = loss_out_ref.item()
             self._out_ref_sub_losses = loss_out_ref_dict
 
@@ -57,8 +45,8 @@ class Trainer:
         loss_dict.update(loss_dict_pix)
         loss_dict['0verall_loss_pix'] = loss_pix.item()
         loss = loss_pix + loss_cls
-        if config.out_ref:
-            loss += loss_out_ref
+        if loss_out_ref is not None:
+            loss = loss + loss_out_ref
 
         self.loss_log.update(loss.item(), inputs.size(0))
         loss = loss / self.accelerator.gradient_accumulation_steps

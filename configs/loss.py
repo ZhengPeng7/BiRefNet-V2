@@ -1,16 +1,23 @@
 class ConfigLoss:
     def __init__(self, base) -> None:
-        # Uniqueness of category constraint: penalize semantically inconsistent foreground
-        self.uniq_of_categ_const = [None, 'pixel_affinity'][1]
+        # Semantically Consistent Foreground (SCF): regularizes the mask so its FG/BG
+        # partition aligns with DINOv3 feature-space clustering.
+        #   - None:        disabled
+        #   - 'legacy':    historical pixel-affinity form (tail-biased, can't descend;
+        #                  kept for reproducibility — do not use in new work)
+        #   - 'nobias':    unbiased E[d | fg] — removes tail-bias (ablation)
+        #   - 'laplacian': symmetric graph-Laplacian — recommended
+        self.scf = [None, 'legacy', 'nobias', 'laplacian'][3]
+        self.scf_sim_threshold = 0.3        # τ; only used by 'laplacian'
+        self.scf_sim_power = 1               # p; only used by 'laplacian'
+        self.scf_downsample_size = 64        # matches DINOv3-L patch grid at 1024 input
 
         # WBCE global hyperparameters (used whenever 'wbce' appears in any loss dict below).
         self.wbce_sigma_px = 30
         self.wbce_clip_px = 50
 
-        # OutwardReference loss composition: dict of {loss_name: weight}, routed through
-        # loss_name_to_class. Supports any mix, e.g. {'bce': 1.0}, {'wbce': 1.0},
-        # or {'bce': 0.5, 'wbce': 0.5}. Default = original BCE.
-        self.or_loss = {'bce': 1.0}
+        # OR loss now lives in its strategy-specific config (e.g. config.or_gradient['loss'])
+        # in configs/model.py, so each OR strategy owns its own loss composition.
 
         # Loss weights for pixel-level losses
         # Ablation (2026-04, exps-final_ablation/): the following losses were tested and removed —
@@ -21,14 +28,14 @@ class ConfigLoss:
                 'bce': 30 * 1,
                 'iou': 2 * 1,
                 'ssim': 400 * 1,
-                'uniq_of_categ_const': 7 * bool(self.uniq_of_categ_const),
+                'scf': 7 * bool(self.scf),
             }
         else:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,
                 'ssim': 10 * 1,
                 'mae': 100 * 1,
-                'uniq_of_categ_const': 7 * bool(self.uniq_of_categ_const),
+                'scf': 7 * bool(self.scf),
             }
 
         # Loss weights for classification losses

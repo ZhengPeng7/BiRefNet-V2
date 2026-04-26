@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import kornia
 from huggingface_hub import PyTorchModelHubMixin
 
 from configs.config import config
@@ -13,7 +12,7 @@ from models.modules.decoder_blocks import (  # noqa: F401 - used via eval()
 )
 from models.modules.aspp import ASPP  # noqa: F401 - used via eval()
 from .decoder import Decoder
-from utils import get_model_complexity, get_model_speed, generate_gt_gdt
+from utils import get_model_complexity, get_model_speed
 
 
 class BiRefNet2(
@@ -62,50 +61,28 @@ class BiRefNet2(
         class_preds = self.cls_head(self.avgpool(x4).view(x4.shape[0], -1)) if self.training and self.config.auxiliary_classification else None
         return (x1, x2, x3, x4), class_preds
 
-    def forward(self, x, gts=None, out_ref_type=None):
-        if out_ref_type is None:
-            out_ref_type = self.config.out_ref_type
-
+    def forward(self, x, gts=None):
         (x1, x2, x3, x4), class_preds = self.forward_enc(x)
 
         if self.config.squeeze_block:
             x4 = self.squeeze_module(x4)
 
         features = [x, x1, x2, x3, x4]
-        if self.training and self.decoder.config.out_ref:
-            out_ref = self._get_out_ref_by_type(x, gts, out_ref_type)
-            features.append(out_ref)
-        scaled_preds = self.decoder(features)
+
+        or_ctx = None
+        if self.training and self.decoder.or_module is not None:
+            or_ctx = self.decoder.or_module.prepare(x, gts, training=True)
+
+        decoder_out = self.decoder(features, or_ctx=or_ctx)
+
         if self.training:
-            bb_feat = x2.detach() if self.config.uniq_of_categ_const else None
-            return [scaled_preds, [class_preds], bb_feat]
-        return scaled_preds
-
-    @staticmethod
-    def _edge_filter(tensor, filter_fn, **kwargs):
-        return torch.tanh(torch.abs(filter_fn(tensor, **kwargs)))
-
-    def _get_out_ref_by_type(self, x, gts, out_ref_type):
-        grayscale = kornia.color.rgb_to_grayscale(x)
-
-        if out_ref_type == 'im_lap':
-            return self._edge_filter(grayscale, kornia.filters.laplacian, kernel_size=5)
-        elif out_ref_type == 'im_sob':
-            return self._edge_filter(grayscale, kornia.filters.sobel)
-        elif out_ref_type == 'gt_mpl':
-            if gts is None:
-                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
-            return generate_gt_gdt(gts, kernel_size=5)
-        elif out_ref_type == 'gt_lap':
-            if gts is None:
-                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
-            return self._edge_filter(gts, kornia.filters.laplacian, kernel_size=5)
-        elif out_ref_type == 'gt_sob':
-            if gts is None:
-                raise ValueError(f'out_ref_type is set to {out_ref_type}, but gts is None.')
-            return self._edge_filter(gts, kornia.filters.sobel)
-        else:
-            raise ValueError(f'out_ref_type is set to {out_ref_type}, but it is unknown.')
+            if self.decoder.or_module is not None:
+                scaled_preds, or_auxes = decoder_out
+            else:
+                scaled_preds, or_auxes = decoder_out, None
+            bb_feat = x2.detach() if self.config.scf else None
+            return [scaled_preds, [class_preds], bb_feat, or_auxes]
+        return decoder_out
 
     def complexity(self, input_size=None, verbose=True):
         if input_size is None:

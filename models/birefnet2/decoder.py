@@ -6,12 +6,13 @@ from ..modules.decoder_blocks import (  # noqa: F401 - used via eval(config.dec_
     BasicDecBlk, ResBlk, BasicDecBlkDualBranch,
     BasicDecBlkDualBranch_MultiScale, BasicDecBlkDualBranch_Full,
 )
-from ..modules.utils import image2patches, get_patch_channels, build_norm_layer, build_act_layer
+from ..modules.utils import image2patches, get_patch_channels
 from ..modules.layers import (
     SimpleConvs,
     BasicLatBlk,  # noqa: F401 - used via eval(config.lat_blk)
     SemanticallyGuidedGate1, SemanticallyGuidedGateAttnEfficient,  # noqa: F401 - used via eval(config.sgg_blk)
 )
+from ..outward_ref import build_or
 from configs.config import config
 
 
@@ -28,59 +29,6 @@ class InwardReferenceModule(nn.Module):
             assert semantic_features is not None, "semantic_features required when using gate"
             inward_ref = self.gate(semantic_features, inward_ref)
         return inward_ref
-
-
-class OutwardReferenceModule(nn.Module):
-    """OR module. Config toggle `or_inject` chooses between two forms of refined_features:
-        - True  (original): refined = features * (1 + sigmoid(gdt_convs_attn(feat)))
-        - False (pure aux): refined = features (OR only contributes boundary supervision)
-    """
-    def __init__(self, in_channels, hidden_channels, norm, act,
-                 boundary_aware=True, or_inject=True):
-        super().__init__()
-        self.gdt_convs = nn.Sequential(
-            nn.Conv2d(in_channels, hidden_channels, 3, 1, 1, bias=False),
-            build_norm_layer(hidden_channels, norm),
-            build_act_layer(act)
-        )
-        self.boundary_aware = boundary_aware
-        if self.boundary_aware:
-            self.boundary_conv = nn.Sequential(
-                nn.Conv2d(in_channels, hidden_channels // 2, 3, 1, 1, bias=False),
-                build_norm_layer(hidden_channels // 2, norm),
-                build_act_layer(act),
-                nn.Conv2d(hidden_channels // 2, hidden_channels // 2, 3, 1, 1, groups=hidden_channels // 2),
-                build_norm_layer(hidden_channels // 2, norm)
-            )
-            self.fusion = nn.Conv2d(hidden_channels + hidden_channels // 2, hidden_channels, 1)
-        self.gdt_convs_pred = nn.Sequential(nn.Conv2d(hidden_channels, 1, 1, 1, 0))
-        self.or_inject = or_inject
-        if self.or_inject:
-            self.gdt_convs_attn = nn.Sequential(nn.Conv2d(hidden_channels, in_channels, 1, 1, 0))
-
-    def forward(self, features, supervision_map=None, out_ref=None, training=False):
-        gdt_features = self.gdt_convs(features)
-        if self.boundary_aware:
-            boundary_features = self.boundary_conv(features)
-            features_for_pred = self.fusion(torch.cat([gdt_features, boundary_features], dim=1))
-        else:
-            features_for_pred = gdt_features
-
-        gdt_pred = None
-        gdt_label = None
-        if training and supervision_map is not None and out_ref is not None:
-            gdt_pred = self.gdt_convs_pred(features_for_pred).sigmoid()
-            gdt_label = out_ref * F.interpolate(
-                supervision_map, size=out_ref.shape[2:], mode='bilinear', align_corners=True
-            ).sigmoid()
-
-        if self.or_inject:
-            gdt_attn = self.gdt_convs_attn(features_for_pred).sigmoid()
-            refined_features = features * (1 + gdt_attn)
-        else:
-            refined_features = features
-
-        return refined_features, gdt_pred, gdt_label
 
 
 class Decoder(nn.Module):
@@ -178,26 +126,15 @@ class Decoder(nn.Module):
                 for i in range(3)
             ])
 
-            if self.config.out_ref:
-                _N = 16
-                self.outward_refs = nn.ModuleList([
-                    OutwardReferenceModule(
-                        dec_blk_out_channels[i], _N, self.config.norm, self.config.act,
-                        boundary_aware=self.config.out_ref_boundary_aware,
-                        or_inject=self.config.or_inject,
-                    )
-                    for i in range(3)
-                ])
+        self.or_module = build_or(
+            self.config.out_ref if self.config.ms_supervision else None,
+            stage_channels=dec_blk_out_channels[:3],
+        )
 
 
-    def forward(self, features):
-        if self.training and self.config.out_ref:
-            outs_gdt_pred = []
-            outs_gdt_label = []
-            x, x1, x2, x3, x4, out_ref = features
-        else:
-            x, x1, x2, x3, x4 = features
-            out_ref = None
+    def forward(self, features, or_ctx=None):
+        x, x1, x2, x3, x4 = features
+        collected_or_auxes = [] if self.or_module is not None else None
 
         feature_list = [x4, x3, x2, x1]
         size_templates = [(x.shape[2] // (2 ** i), x.shape[3] // (2 ** i)) for i in (5, 4, 3, 2)]
@@ -228,13 +165,12 @@ class Decoder(nn.Module):
             if self.config.ms_supervision and self.training:
                 m_out = self.conv_ms_spvns[stage_idx](curr_output)
 
-            if self.config.out_ref:
-                curr_output, gdt_pred, gdt_label = self.outward_refs[stage_idx](
-                    curr_output, m_out, out_ref, self.training
+            if self.or_module is not None:
+                curr_output, aux = self.or_module.forward_stage(
+                    stage_idx, curr_output, m_out, or_ctx, self.training
                 )
-                if self.training and gdt_pred is not None:
-                    outs_gdt_pred.append(gdt_pred)
-                    outs_gdt_label.append(gdt_label)
+                if aux is not None:
+                    collected_or_auxes.append(aux)
 
             if self.config.ms_supervision and self.training:
                 outs.append(m_out)
@@ -261,6 +197,14 @@ class Decoder(nn.Module):
             curr_output = torch.cat((curr_output, inward_ref), 1)
 
         p1_out = self.conv_out1(curr_output)
+
+        if self.or_module is not None:
+            p1_out, aux = self.or_module.forward_final(p1_out, or_ctx, self.training)
+            if aux is not None:
+                collected_or_auxes.append(aux)
+
         outs.append(p1_out)
 
-        return outs if not (self.config.out_ref and self.training) else ([outs_gdt_pred, outs_gdt_label], outs)
+        if self.or_module is not None and self.training:
+            return outs, collected_or_auxes
+        return outs

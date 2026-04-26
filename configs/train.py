@@ -7,7 +7,7 @@ class ConfigTrain:
         # Ablation (2026-04): Muon (.914-.918) removed.
         self.optimizer = ['AdamW', 'Lion'][1]
         self.epoch_st = 1
-        self.grad_clip_norm = 1.0
+        self.grad_clip_norm = 10.0
 
         # Reusable LR schedule phases
         start_factor, eta_min = 0.1, 1e-6

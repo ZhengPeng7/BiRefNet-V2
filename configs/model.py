@@ -4,13 +4,22 @@ import os
 class ConfigModel:
     def __init__(self, base) -> None:
         self.ms_supervision = True
-        self.out_ref = self.ms_supervision
-        self.out_ref_type = ['im_lap', 'im_sob', 'gt_mpl', 'gt_lap', 'gt_sob'][2] if self.out_ref else None
-        self.out_ref_boundary_aware = True  # OutwardReferenceModule: add boundary_conv branch + fusion when True
 
-        # OR feature-injection toggle (original OR multiplicatively modulates decoder features
-        # via features * (1 + sigmoid(gdt_convs_attn))). False → OR becomes pure aux head.
-        self.or_inject = True
+        # Outward Reference (OR) strategy selector.
+        #   None       → OR disabled (IR-only; breaks Bi-Reference naming, for ablation)
+        #   'gradient' → edge/gradient aux supervision + optional feature injection (current baseline)
+        # Add a new strategy: implement BaseOR, register in models/outward_ref/__init__.py,
+        # extend the list below, and add a per-strategy dict.
+        self.out_ref = [None, 'gradient'][1] if self.ms_supervision else None
+
+        if self.out_ref == 'gradient':
+            self.or_gradient = {
+                'supervision_type': 'gt_mpl',  # im_lap | im_sob | gt_mpl | gt_lap | gt_sob
+                'boundary_aware': True,        # add boundary_conv branch + fusion
+                'inject': True,                # features * (1 + sigmoid(attn)); False → pure aux head
+                'hidden_channels': 16,
+                'loss': {'bce': 1.0},
+            }
 
         self.dec_ipt = True
         self.dec_ipt_split = self.dec_ipt

@@ -8,21 +8,6 @@ import torch.nn.functional as F
 from torchvision.transforms import ToPILImage
 
 
-def generate_gt_gdt(gts, kernel_size=5):
-    """Morphological Gradient (Dilation - Erosion).
-    kernel_size: 3 for 256px, 5 for 512px, 7 for 1024px."""
-    gts = gts.float()
-    pad = kernel_size // 2
-
-    gts = (gts > 0.5).float()
-
-    dilation = F.max_pool2d(gts, kernel_size=kernel_size, stride=1, padding=pad)
-    erosion = -F.max_pool2d(-gts, kernel_size=kernel_size, stride=1, padding=pad)
-
-    gdt_gt = dilation - erosion
-    return gdt_gt
-
-
 @torch.no_grad()
 def compute_dt_chebyshev_px(gts_bin, clip_px):
     """GPU-native unsigned Chebyshev distance-to-boundary (in pixels, clipped).
