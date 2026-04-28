@@ -184,7 +184,7 @@ def custom_collate_fn(batch):
         dynamic_size = tuple(sorted(config.dynamic_size))
         data_size = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32)
     else:
-        data_size = config.size
+        data_size = config.max_size
     transform_image = transforms.Compose([
         transforms.Resize(data_size[::-1]),
         transforms.ToTensor(),

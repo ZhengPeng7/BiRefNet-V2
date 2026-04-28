@@ -31,6 +31,16 @@ class Config:
             for k, v in sub_cfg.__dict__.items():
                 setattr(self, k, v)
 
+        # Decoupled-size compatibility: only pyramid_neck backbones (DINOv3 / ViT)
+        # support driving the decoder at a resolution independent of the backbone.
+        if self.ir_size != self.size or self.or_size != self.size:
+            bb_name = self.bb if isinstance(self.bb, str) else ''
+            if not ('dino' in bb_name or 'vit' in bb_name):
+                raise ValueError(
+                    f"ir_size/or_size decoupling requires a pyramid_neck backbone "
+                    f"(DINOv3 / ViT), got bb={bb_name!r}."
+                )
+
 
 config = Config()
 

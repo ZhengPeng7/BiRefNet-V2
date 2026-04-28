@@ -14,7 +14,7 @@ def prepare_dataloader(dataset: torch.utils.data.Dataset, batch_size: int, is_tr
 
 def init_data_loaders(accelerator):
     train_loader = prepare_dataloader(
-        MyData(datasets=config.training_set, data_size=None if config.dynamic_size else config.size, is_train=True),
+        MyData(datasets=config.training_set, data_size=None if config.dynamic_size else config.max_size, is_train=True),
         config.batch_size, is_train=True
     )
     accelerator.print(len(train_loader), f"batches of train dataloader {config.training_set} have been created.")

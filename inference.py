@@ -85,12 +85,14 @@ def main(args):
             # Use original resolution for inference.
             data_size = None
         elif args.resolution == 'config.size':
-            data_size = config.size
+            # Inference resolution must cover the full forward pipeline; use max_size
+            # (= max(size, ir_size, or_size)). Equals config.size when sizes are not decoupled.
+            data_size = config.max_size
         else:
             data_size = tuple(int(s) for s in args.resolution.split('x'))
     except Exception as e:
         print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
-        data_size = config.size
+        data_size = config.max_size
 
     for testset in args.testsets.split('+'):
         print(f'>>>> Testset: {testset}...')

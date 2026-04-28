@@ -61,17 +61,33 @@ class BiRefNet2(
         class_preds = self.cls_head(self.avgpool(x4).view(x4.shape[0], -1)) if self.training and self.config.auxiliary_classification else None
         return (x1, x2, x3, x4), class_preds
 
-    def forward(self, x, gts=None):
-        (x1, x2, x3, x4), class_preds = self.forward_enc(x)
+    @staticmethod
+    def _resize_to(t, size_wh):
+        # config sizes are (W, H); tensor / F.interpolate use (H, W).
+        target_hw = (size_wh[1], size_wh[0])
+        if tuple(t.shape[-2:]) == target_hw:
+            return t
+        return F.interpolate(t, size=target_hw, mode='bilinear', align_corners=True)
 
-        if self.config.squeeze_block:
+    def forward(self, x, gts=None):
+        cfg = self.config
+        # Decouple resolutions. When ir_size / or_size all equal size, every _resize_to
+        # short-circuits to identity → byte-equivalent to baseline.
+        x_bb = self._resize_to(x, cfg.size)
+        x_ir = self._resize_to(x, cfg.ir_size)
+
+        (x1, x2, x3, x4), class_preds = self.forward_enc(x_bb)
+
+        if cfg.squeeze_block:
             x4 = self.squeeze_module(x4)
 
-        features = [x, x1, x2, x3, x4]
+        features = [x_ir, x1, x2, x3, x4]
 
         or_ctx = None
         if self.training and self.decoder.or_module is not None:
-            or_ctx = self.decoder.or_module.prepare(x, gts, training=True)
+            x_or = self._resize_to(x, cfg.or_size)
+            gts_or = self._resize_to(gts, cfg.or_size)
+            or_ctx = self.decoder.or_module.prepare(x_or, gts_or, training=True)
 
         decoder_out = self.decoder(features, or_ctx=or_ctx)
 
@@ -86,11 +102,11 @@ class BiRefNet2(
 
     def complexity(self, input_size=None, verbose=True):
         if input_size is None:
-            input_size = (1, 3, self.config.size[0], self.config.size[1])
+            input_size = (1, 3, self.config.max_size[0], self.config.max_size[1])
         return get_model_complexity(self, input_size, verbose)
 
     def speed(self, input_size=None, warmup_runs=10, test_runs=100, verbose=True):
         if input_size is None:
-            input_size = (1, 3, self.config.size[0], self.config.size[1])
+            input_size = (1, 3, self.config.max_size[0], self.config.max_size[1])
         return get_model_speed(self, input_size, warmup_runs, test_runs, verbose)
 
