@@ -1,45 +1,43 @@
-"""Plot FPS vs maxFm across resolution / IR strategies, per testset.
+#!/usr/bin/env python3
+"""FPS vs maxFm — resolution / IR trade-off plot for the BiRefNet2 TPAMI paper.
 
-Three strategies (different color + marker + linestyle):
-  A — Decoupled         (size ∈ {1024,768,512,384}, IR=1024, IR ON)
-  B — Synced no-IR      (size=IR ∈ {1024,768,512,384}, IR=0, IR OFF)
-  C — Synced with IR    (size=IR ∈ {1024,768,512,384}, IR ON)
+Three deployment regimes, two panels (DIS-VD + DIS-TE avg over 1-4):
+  A — Decoupled       (backbone size ∈ {1024,768,512,384}, IR fixed at 1024)
+  B — Synced w/o IR   (size = IR ∈ {1024,768,512,384}, IR disabled)
+  C — Synced w/ IR    (size = IR ∈ {1024,768,512,384})
 
-X-axis is broken-axis linear — left segment covers low-FPS region (A series + B0/B1),
-right segment covers high-FPS region (B2/B3). C series will populate when training lands.
+Layout: panels stacked vertically; single log-scale x-axis spans the full
+FPS range so each strategy's 4-point line is rendered as a continuous curve
+with consistent slope (no broken axis). Designed for single-column figure
+environment (~3.5" wide); the saved PDF is pinned to the figsize so LaTeX
+renders 1:1 with no font shrinkage.
 
-Output: tools/vis_res/fps_vs_maxfm/<testset>.{png,pdf}
+Output: tools/vis_res/fps_vs_maxfm.{pdf,png}
 """
 from pathlib import Path
+
 import matplotlib.pyplot as plt
 
-TESTSETS_RAW = ['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']
+
+# ── Mandatory publication rcParams (Arial + editable PDF text) ───────────────
+plt.rcParams['font.family'] = 'sans-serif'
+plt.rcParams['font.sans-serif'] = ['Arial', 'DejaVu Sans', 'Liberation Sans']
+plt.rcParams['svg.fonttype'] = 'none'
+plt.rcParams['pdf.fonttype'] = 42
+plt.rcParams['ps.fonttype'] = 42
+plt.rcParams['mathtext.fontset'] = 'stixsans'
+plt.rcParams['axes.linewidth'] = 1.0
+plt.rcParams['axes.spines.right'] = False
+plt.rcParams['axes.spines.top'] = False
+plt.rcParams['legend.frameon'] = False
+
+
+# ── Data ─────────────────────────────────────────────────────────────────────
 TE_SUBSETS = ['DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']
-DERIVED = 'DIS-TEs'  # mean over the 4 TE subsets
-TESTSETS_ALL = ['DIS-VD', DERIVED] + TE_SUBSETS  # all individual + DIS-TEs derived
-TESTSETS = TESTSETS_RAW  # for raw data dict construction below
-
-
-def _maxfm(fm_dict, ts):
-    """Look up maxFm; for DIS-TEs returns the mean over TE_SUBSETS, else direct."""
-    if ts == DERIVED:
-        vals = [fm_dict[t] for t in TE_SUBSETS]
-        if any(v is None for v in vals):
-            return None
-        return sum(vals) / len(vals)
-    return fm_dict.get(ts)
-
-# Per-strategy visual config
-STYLES = {
-    'A': dict(color='#1f77b4', marker='o', linestyle='-',  markersize=9, linewidth=2.2,
-              short_label='A — Decoupled (IR=1024)'),
-    'B': dict(color='#d62728', marker='s', linestyle='--', markersize=9, linewidth=2.0,
-              short_label='B — Synced no-IR (IR=0)'),
-    'C': dict(color='#2ca02c', marker='^', linestyle='-.', markersize=10, linewidth=2.0,
-              short_label='C — Synced with IR'),
-}
+DERIVED = 'DIS-TEs'
 
 A_DATA = [
+    # (label, backbone_size, ir_size, fps, {testset: maxFm})
     ('A0', 1024, 1024, 0.92, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
     ('A1',  768, 1024, 1.21, {'DIS-VD': .9155, 'DIS-TE1': .9000, 'DIS-TE2': .9310, 'DIS-TE3': .9370, 'DIS-TE4': .9305}),
     ('A2',  512, 1024, 1.44, {'DIS-VD': .9123, 'DIS-TE1': .8920, 'DIS-TE2': .9253, 'DIS-TE3': .9310, 'DIS-TE4': .9247}),
@@ -58,223 +56,110 @@ C_DATA = [
     ('C3',  384,  384, 14.07, {'DIS-VD': .8903, 'DIS-TE1': .8693, 'DIS-TE2': .9073, 'DIS-TE3': .9117, 'DIS-TE4': .8927}),
 ]
 
-OUT_DIR = Path(__file__).resolve().parent / 'vis_res' / 'fps_vs_maxfm'
-OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Broken-axis ranges
-LEFT_XLIM = (0.7, 3.0)     # A series + B0 + B1 + C0 + C1
-RIGHT_XLIM = (6.5, 17.0)   # B2, B3, C2, C3
+# ── Visual tokens (red hero / neutral grey / accent teal) ────────────────────
+STYLES = {
+    'A': dict(color='#B64342', marker='D', ls='-',  ms=5.0, lw=1.6,
+              label='A: Decoupled'),
+    'B': dict(color='#9C9C9C', marker='s', ls='--', ms=4.5, lw=1.4,
+              label='B: Synced w/o IR'),
+    'C': dict(color='#42949E', marker='o', ls='-.', ms=5.0, lw=1.5,
+              label='C: Synced w/ IR'),
+}
+
+PANELS = [
+    ('DIS-VD',  'DIS-VD'),
+    (DERIVED,   'DIS-TEs (TE1-TE4)'),
+]
+
+XLIM = (0.82, 18.0)
+XTICKS = [1, 2, 5, 10, 16]
 
 
-def _split_pts(pts):
-    """Split points into (left_segment, right_segment) sorted by FPS."""
-    pts = sorted(pts, key=lambda p: p[3])
-    left = [p for p in pts if LEFT_XLIM[0] <= p[3] <= LEFT_XLIM[1]]
-    right = [p for p in pts if RIGHT_XLIM[0] <= p[3] <= RIGHT_XLIM[1]]
-    return left, right
+def _maxfm(fm_dict, ts):
+    if ts == DERIVED:
+        return sum(fm_dict[t] for t in TE_SUBSETS) / len(TE_SUBSETS)
+    return fm_dict[ts]
 
 
-def _plot_segment(ax, pts, ts, style, annotate):
-    """Plot one strategy's data on one axis (left or right)."""
-    avail = [(c, inp, ir, fps, _maxfm(fm, ts)) for c, inp, ir, fps, fm in pts if _maxfm(fm, ts) is not None]
-    if not avail:
+def _plot_series(ax, pts, style):
+    if not pts:
         return
-    fps_arr = [p[3] for p in avail]
-    fm_arr = [p[4] for p in avail]
-    ax.plot(fps_arr, fm_arr,
-            color=style['color'], marker=style['marker'], linestyle=style['linestyle'],
-            markersize=style['markersize'], linewidth=style['linewidth'])
-    if annotate:
-        for cell, inp, ir, fps, fm_val in avail:
-            ax.annotate(f'{cell}\n(in={inp},IR={ir})',
-                        xy=(fps, fm_val), xytext=(7, -2), textcoords='offset points',
-                        fontsize=7.5, color=style['color'])
+    xs, ys = zip(*pts)
+    ax.plot(xs, ys, color=style['color'], marker=style['marker'], ls=style['ls'],
+            ms=style['ms'], lw=style['lw'],
+            markeredgecolor='white', markeredgewidth=0.5)
 
 
-def _draw_break_marks(ax_left, ax_right):
-    """Draw the diagonal break ticks on the inner spines."""
-    d = 0.012
-    # Hide inner spines
-    ax_left.spines['right'].set_visible(False)
-    ax_right.spines['left'].set_visible(False)
-    ax_left.tick_params(labelright=False, right=False)
-    ax_right.tick_params(labelleft=False, left=False)
-    kwargs = dict(transform=ax_left.transAxes, color='k', clip_on=False, linewidth=1)
-    ax_left.plot((1 - d, 1 + d), (-d, +d), **kwargs)
-    ax_left.plot((1 - d, 1 + d), (1 - d, 1 + d), **kwargs)
-    kwargs.update(transform=ax_right.transAxes)
-    ax_right.plot((-d, +d), (1 - d, 1 + d), **kwargs)
-    ax_right.plot((-d, +d), (-d, +d), **kwargs)
+def main():
+    out_dir = Path(__file__).parent / 'vis_res'
+    out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Source figsize matches single-column \linewidth (~3.5"); we pin the
+    # saved PDF to this size (no bbox_inches='tight') so LaTeX renders 1:1.
+    fig = plt.figure(figsize=(3.5, 3.4))
+    gs = fig.add_gridspec(2, 1, hspace=0.32)
 
-def plot_testset(ts):
-    fig, (ax_l, ax_r) = plt.subplots(
-        1, 2, sharey=True, figsize=(10, 6),
-        gridspec_kw={'width_ratios': [3, 2.5], 'wspace': 0.05}
-    )
+    panel_axes = []
+    for i, (ts, title) in enumerate(PANELS):
+        ax = fig.add_subplot(gs[i, 0])
+        panel_axes.append((ax, title))
 
-    # Plot all strategies on both axes; xlim does the clipping
-    for data, key in [(A_DATA, 'A'), (B_DATA, 'B'), (C_DATA, 'C')]:
-        style = STYLES[key]
-        left, right = _split_pts(data)
-        _plot_segment(ax_l, left, ts, style, annotate=True)
-        _plot_segment(ax_r, right, ts, style, annotate=True)
+        for data, key in [(A_DATA, 'A'), (B_DATA, 'B'), (C_DATA, 'C')]:
+            s = STYLES[key]
+            avail = sorted(
+                ((fps, _maxfm(fm, ts)) for _, _, _, fps, fm in data),
+                key=lambda p: p[0],
+            )
+            _plot_series(ax, avail, s)
 
-    # Legend proxy lines: keep labels short — per-point (input, IR) is already annotated.
+        ax.set_xscale('log')
+        ax.set_xlim(*XLIM)
+        ax.set_xticks(XTICKS)
+        ax.set_xticklabels([str(t) for t in XTICKS])  # plain integer labels
+        ax.minorticks_off()
+        ax.set_ylim(0.84, 0.94)
+        ax.set_ylabel('maxFm', fontsize=9, color='#222', labelpad=2)
+        ax.tick_params(labelsize=8, labelcolor='#444', length=2.5, pad=2)
+        ax.grid(True, axis='y', alpha=0.3, lw=0.5)
+
+    # Tighten internal margins; left must leave room for the rotated y-label
+    # plus tick labels (3-decimal floats). Pinned bbox clips anything outside.
+    fig.subplots_adjust(top=0.81, bottom=0.11, left=0.18, right=0.985)
+
+    # Panel titles, centred above each axes
+    for ax, title in panel_axes:
+        pos = ax.get_position()
+        cx = (pos.x0 + pos.x1) / 2
+        cy = pos.y1 + 0.012
+        fig.text(cx, cy, title,
+                 ha='center', va='bottom',
+                 fontsize=9.5, fontweight='bold', color='#1A1A1A')
+
+    # Shared x-axis label (hugs figure bottom)
+    fig.text(0.5, 0.005, 'Inference FPS  (single GPU, batch=1, log scale)',
+             ha='center', va='bottom', fontsize=8.5, color='#222')
+
+    # Common legend at top (3 columns, short labels fit in 3.5")
     legend_handles = []
     for key in ('A', 'B', 'C'):
         s = STYLES[key]
-        line, = ax_l.plot([], [], color=s['color'], marker=s['marker'],
-                          linestyle=s['linestyle'], markersize=s['markersize'],
-                          linewidth=s['linewidth'], label=s['short_label'])
+        line, = plt.plot([], [], color=s['color'], marker=s['marker'], ls=s['ls'],
+                         ms=s['ms'], lw=s['lw'], label=s['label'])
         legend_handles.append(line)
+    fig.legend(handles=legend_handles,
+               loc='upper center', bbox_to_anchor=(0.5, 0.975),
+               ncol=3, fontsize=7.5, columnspacing=1.0, handlelength=2.0,
+               handletextpad=0.4)
 
-    ax_l.set_xlim(*LEFT_XLIM)
-    ax_r.set_xlim(*RIGHT_XLIM)
-    _draw_break_marks(ax_l, ax_r)
+    # Pin output to figsize: do NOT use bbox_inches='tight'
+    for ext in ('pdf', 'png'):
+        out = out_dir / f'fps_vs_maxfm.{ext}'
+        plt.savefig(out, dpi=300)
+        print(f'Saved {out}')
 
-    # Ticks: integer-friendly on left, even spacing on right
-    ax_l.set_xticks([0.92, 1.21, 1.44, 1.53, 2.34, 2.54])
-    ax_l.set_xticklabels(['0.92', '1.21', '1.44', '1.53', '2.34', '2.54'], rotation=30, fontsize=8)
-    ax_r.set_xticks([7.07, 7.95, 14.07, 15.97])
-    ax_r.set_xticklabels(['7.07', '7.95', '14.07', '15.97'], rotation=30, fontsize=8)
-
-    ax_l.set_ylabel('maxFm (best-epoch, run-averaged)')
-    ax_l.grid(True, alpha=0.3)
-    ax_r.grid(True, alpha=0.3)
-    fig.text(0.5, 0.015, 'Inference FPS (1×A4500, batch=1, no compile, no AMP) — break in axis between A/B-low and B-high',
-             ha='center', fontsize=9)
-    fig.suptitle(f'FPS vs maxFm — {ts}', y=0.98, fontsize=12)
-    ax_l.legend(handles=legend_handles, loc='lower left', fontsize=8.5)
-
-    plt.tight_layout(rect=[0, 0.04, 1, 0.96])
-    out_png = OUT_DIR / f'fps_vs_maxfm_{ts}.png'
-    fig.savefig(out_png, dpi=150)
-    fig.savefig(OUT_DIR / f'fps_vs_maxfm_{ts}.pdf')
     plt.close(fig)
-    print(f"  → {out_png}")
-
-
-def plot_combined():
-    """2-panel combined figure (DIS-VD + DIS-TEs derived) with broken axis."""
-    from matplotlib.gridspec import GridSpec
-    panels = ['DIS-VD', DERIVED]
-    fig = plt.figure(figsize=(14, 5.5))
-    gs = GridSpec(1, 4, width_ratios=[3, 2.5] * len(panels), wspace=0.05, figure=fig)
-
-    for i, ts in enumerate(panels):
-        ax_l = fig.add_subplot(gs[0, 2 * i])
-        ax_r = fig.add_subplot(gs[0, 2 * i + 1], sharey=ax_l)
-
-        for data, key in [(A_DATA, 'A'), (B_DATA, 'B'), (C_DATA, 'C')]:
-            style = STYLES[key]
-            left, right = _split_pts(data)
-            _plot_segment(ax_l, left, ts, style, annotate=False)
-            _plot_segment(ax_r, right, ts, style, annotate=False)
-            for c, inp, ir, fps, fm_dict in data:
-                fm_val = _maxfm(fm_dict, ts)
-                if fm_val is None:
-                    continue
-                ax = ax_l if fps <= LEFT_XLIM[1] else ax_r
-                ax.annotate(f'{inp}', xy=(fps, fm_val), xytext=(4, -1),
-                            textcoords='offset points', fontsize=7, color=style['color'])
-
-        ax_l.set_xlim(*LEFT_XLIM)
-        ax_r.set_xlim(*RIGHT_XLIM)
-        _draw_break_marks(ax_l, ax_r)
-        ax_l.set_xticks([0.92, 1.21, 1.44, 1.53, 2.34, 2.54])
-        ax_l.set_xticklabels(['0.92', '1.21', '1.44', '1.53', '2.34', '2.54'], rotation=30, fontsize=7)
-        ax_r.set_xticks([7.07, 7.95, 14.07, 15.97])
-        ax_r.set_xticklabels(['7.07', '7.95', '14.07', '15.97'], rotation=30, fontsize=7)
-        ax_l.grid(True, alpha=0.3)
-        ax_r.grid(True, alpha=0.3)
-        ax_l.set_title(ts, fontsize=11, x=1.0)
-        if i == 0:
-            ax_l.set_ylabel('maxFm')
-            legend_handles = []
-            for key in ('A', 'B', 'C'):
-                s = STYLES[key]
-                line, = ax_l.plot([], [], color=s['color'], marker=s['marker'],
-                                  linestyle=s['linestyle'], markersize=s['markersize'],
-                                  linewidth=s['linewidth'], label=s['short_label'])
-                legend_handles.append(line)
-            ax_l.legend(handles=legend_handles, fontsize=8, loc='lower left')
-
-    fig.text(0.5, 0.02, 'Inference FPS (1×A4500, batch=1; broken axis)',
-             ha='center', fontsize=9)
-    fig.suptitle('FPS vs maxFm — A (Decoupled) / B (Synced no-IR) / C (Synced w/ IR)',
-                 y=1.00, fontsize=11)
-    plt.tight_layout(rect=[0, 0.04, 1, 0.97])
-    out = OUT_DIR / 'fps_vs_maxfm_combined.png'
-    fig.savefig(out, dpi=150, bbox_inches='tight')
-    fig.savefig(OUT_DIR / 'fps_vs_maxfm_combined.pdf', bbox_inches='tight')
-    plt.close(fig)
-    print(f"  → {out}")
-
-
-def plot_all():
-    """6-panel grid: DIS-VD, DIS-TEs, DIS-TE1-4 (2 rows × 3 cols)."""
-    from matplotlib.gridspec import GridSpec
-    panels = ['DIS-VD', DERIVED, 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']
-    fig = plt.figure(figsize=(21, 9))
-    gs = GridSpec(2, 6, width_ratios=[3, 2.5] * 3, hspace=0.30, wspace=0.05, figure=fig)
-
-    for idx, ts in enumerate(panels):
-        r, c = divmod(idx, 3)
-        ax_l = fig.add_subplot(gs[r, 2 * c])
-        ax_r = fig.add_subplot(gs[r, 2 * c + 1], sharey=ax_l)
-
-        for data, key in [(A_DATA, 'A'), (B_DATA, 'B'), (C_DATA, 'C')]:
-            style = STYLES[key]
-            left, right = _split_pts(data)
-            _plot_segment(ax_l, left, ts, style, annotate=False)
-            _plot_segment(ax_r, right, ts, style, annotate=False)
-            for cell, inp, ir, fps, fm_dict in data:
-                fm_val = _maxfm(fm_dict, ts)
-                if fm_val is None:
-                    continue
-                ax = ax_l if fps <= LEFT_XLIM[1] else ax_r
-                ax.annotate(f'{inp}', xy=(fps, fm_val), xytext=(4, -1),
-                            textcoords='offset points', fontsize=7, color=style['color'])
-
-        ax_l.set_xlim(*LEFT_XLIM)
-        ax_r.set_xlim(*RIGHT_XLIM)
-        _draw_break_marks(ax_l, ax_r)
-        ax_l.set_xticks([0.92, 1.21, 1.44, 1.53, 2.34, 2.54])
-        ax_l.set_xticklabels(['0.92', '1.21', '1.44', '1.53', '2.34', '2.54'], rotation=30, fontsize=6.5)
-        ax_r.set_xticks([7.07, 7.95, 14.07, 15.97])
-        ax_r.set_xticklabels(['7.07', '7.95', '14.07', '15.97'], rotation=30, fontsize=6.5)
-        ax_l.grid(True, alpha=0.3)
-        ax_r.grid(True, alpha=0.3)
-        ax_l.set_title(ts, fontsize=11, x=1.0)
-        if c == 0:
-            ax_l.set_ylabel('maxFm')
-        if idx == 0:
-            legend_handles = []
-            for key in ('A', 'B', 'C'):
-                s = STYLES[key]
-                line, = ax_l.plot([], [], color=s['color'], marker=s['marker'],
-                                  linestyle=s['linestyle'], markersize=s['markersize'],
-                                  linewidth=s['linewidth'], label=s['short_label'])
-                legend_handles.append(line)
-            ax_l.legend(handles=legend_handles, fontsize=8, loc='lower left')
-
-    fig.text(0.5, 0.01, 'Inference FPS (1×A4500, batch=1; broken axis)',
-             ha='center', fontsize=10)
-    fig.suptitle('FPS vs maxFm — A (Decoupled) / B (Synced no-IR) / C (Synced w/ IR)',
-                 y=0.995, fontsize=12)
-    plt.tight_layout(rect=[0, 0.03, 1, 0.97])
-    out = OUT_DIR / 'fps_vs_maxfm_all.png'
-    fig.savefig(out, dpi=150, bbox_inches='tight')
-    fig.savefig(OUT_DIR / 'fps_vs_maxfm_all.pdf', bbox_inches='tight')
-    plt.close(fig)
-    print(f"  → {out}")
 
 
 if __name__ == '__main__':
-    print(f"Output dir: {OUT_DIR}")
-    for ts in TESTSETS_ALL:
-        plot_testset(ts)
-    plot_combined()
-    plot_all()
-    print("Done.")
+    main()

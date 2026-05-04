@@ -2,8 +2,7 @@ devices=${1:-0}
 pred_root=${2:-e_preds}
 resolutions=${3:-"config.size"}
 
-# Determine ckpt_folder (same default as inference.py)
-ckpt_folder=$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")
+ckpt_folder=${4:-$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")}
 
 # Inference
 # resolutions="1024x1024 None"

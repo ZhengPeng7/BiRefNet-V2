@@ -1,19 +1,19 @@
 #!/bin/bash
 # Set dst repo here.
 repo=$1
-mkdir ../${repo}
-mkdir ../${repo}/scripts
-mkdir ../${repo}/configs
-mkdir ../${repo}/utils
-mkdir ../${repo}/engine
-mkdir ../${repo}/losses
-# mkdir ../${repo}/tutorials
-mkdir ../${repo}/tools
-mkdir ../${repo}/models
-mkdir ../${repo}/models/backbones
-mkdir ../${repo}/models/birefnet2
-mkdir ../${repo}/models/modules
-mkdir ../${repo}/models/outward_ref
+mkdir -p ../${repo}
+mkdir -p ../${repo}/scripts
+mkdir -p ../${repo}/configs
+mkdir -p ../${repo}/utils
+mkdir -p ../${repo}/engine
+mkdir -p ../${repo}/losses
+# mkdir -p ../${repo}/tutorials
+mkdir -p ../${repo}/tools
+mkdir -p ../${repo}/models
+mkdir -p ../${repo}/models/backbones
+mkdir -p ../${repo}/models/birefnet2
+mkdir -p ../${repo}/models/modules
+mkdir -p ../${repo}/models/outward_ref
 
 echo "$(pwd) -> ../${repo}"
 # cp ./*.sh ../${repo}
@@ -31,4 +31,4 @@ cp ./models/backbones/*.py ../${repo}/models/backbones
 cp ./models/birefnet2/*.py ../${repo}/models/birefnet2
 cp ./models/modules/*.py ../${repo}/models/modules
 cp ./models/outward_ref/*.py ../${repo}/models/outward_ref
-cp -r ./.git* ../${repo}
+# cp -r ./.git* ../${repo}     # disabled: copying .git balloons every clone

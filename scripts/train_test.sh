@@ -9,7 +9,7 @@ devices_test=${4:-${devices%%,*}}
 for run_id in $(seq 0 $((N_RUNS - 1))); do
     method="${task_name}$( [ ${run_id} -gt 0 ] && echo "_${run_id}" )"
     bash scripts/train.sh ${method} ${devices}
-    bash scripts/test.sh ${devices_test}
+    bash scripts/test.sh ${devices_test} e_preds config.size "ckpts/${method}"
 done
 
 hostname
