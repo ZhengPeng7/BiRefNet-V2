@@ -1,16 +1,20 @@
-"""Select the best checkpoint(s) by mean metric across all task testsets.
+"""Select the top-N checkpoint(s) by mean metric across all task testsets, and
+optionally prune the rest to save disk space.
 
 Reads <e_results_dir>/<testset>_eval.log produced by `train_test.sh`,
 aggregates the chosen metric across all testsets per (method-epoch[-reso])
-identifier, and writes the rows of the best method(s) (ties included)
-to <e_results_dir>/<task>.log preserving the PrettyTable format.
+identifier, ranks them, writes the top-N rows (best->worst) to
+<e_results_dir>/<task>.log, and (unless --no_prune) deletes the ckpts/e_preds
+of every ranked checkpoint outside the top-N.
 
 Default per-task metric:
-  Matting → SAD (lower better)
-  others  → maxFm (higher better)
+  Matting -> SAD (lower better)
+  others  -> maxFm (higher better)
 """
 import argparse
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -32,8 +36,8 @@ TASK_TO_FIELDS = {
 # Per-task testset list — kept in sync with configs/task.py.
 TASK_TO_TESTSETS = {
     'DIS5K':      ['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'],
-    'COD':        ['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K'],
-    'HRSOD':      ['DAVIS-S', 'TE-HRSOD', 'TE-UHRSD', 'DUT-OMRON', 'TE-DUTS'],
+    'COD':        ['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K'][1:],
+    'HRSOD':      ['DAVIS-S', 'TE-HRSOD', 'TE-UHRSD', 'DUT-OMRON', 'TE-DUTS'][:3],
     'General':    ['DIS-VD', 'TE-P3M-500-NP'],
     'General-2K': ['DIS-VD', 'TE-P3M-500-NP'],
     'Matting':    ['TE-P3M-500-P', 'TE-P3M-500-NP'],
@@ -50,9 +54,12 @@ LOW_BETTER  = {'MAE', 'HCE', 'MSE', 'SAD', 'MAD', 'SAD-T', 'MSE-T', 'MAD-T', 'GR
 
 TIE_TOL = 1e-6
 
+# `-reso_WxH` suffix appended by inference.py:111 for non-default resolutions.
+RESO_SUFFIX_RE = re.compile(r'-reso_\d+x\d+$')
+
 
 def parse_eval_log(log_path, fields):
-    """Parse a PrettyTable-format eval log → (header_lines, list of {method_id, raw_line, metrics})."""
+    """Parse a PrettyTable-format eval log -> (header_lines, list of {method_id, raw_line, metrics})."""
     if not log_path.exists():
         raise FileNotFoundError(f"Eval log not found: {log_path}")
     header_lines = []
@@ -82,10 +89,118 @@ def parse_eval_log(log_path, fields):
     return header_lines, rows
 
 
+def method_id_to_paths(method_id, pred_root, ckpt_root):
+    """Inverse of inference.py:109. Return (e_preds_dir, ckpt_file) as Paths,
+    or (None, None) if method_id cannot be confidently mapped — in which case
+    it is treated as off-limits for pruning (kept + warned)."""
+    core = RESO_SUFFIX_RE.sub('', method_id)
+    parts = core.split('--')
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None, None
+    e_preds_dir = Path(pred_root) / method_id
+    ckpt_file = Path(ckpt_root) / parts[0] / f'{parts[1]}.pth'
+    return e_preds_dir, ckpt_file
+
+
+def select_top_n(method_means, direction, top_n):
+    """Return [(mid, mean), ...] best->worst, length top_n plus boundary ties."""
+    ranked = sorted(method_means.items(), key=lambda kv: kv[1],
+                    reverse=(direction == 'higher'))
+    if len(ranked) <= top_n:
+        return ranked
+    selected = ranked[:top_n]
+    cutoff = ranked[top_n - 1][1]
+    i = top_n
+    while i < len(ranked) and abs(ranked[i][1] - cutoff) <= TIE_TOL:
+        selected.append(ranked[i])
+        i += 1
+    return selected
+
+
+def write_result_log(out_path, overwrite, header_lines, selected, per_ts_rows,
+                     testsets, metric, direction, n_ranked, top_n):
+    """Write top-N rows (best->worst) in PrettyTable format. Overwrite is atomic
+    (write .tmp then os.replace) so the old log stays intact until the swap."""
+    out = []
+    out.append(f"# select_best_ckpt: metric={metric} ({direction}-better), "
+               f"top_n={top_n}, n_ranked={n_ranked}, n_selected={len(selected)}\n")
+    for rank, (mid, mean) in enumerate(selected, 1):
+        out.append(f"# rank {rank}: {mid}  mean={mean:.6f}\n")
+    out.extend(header_lines)
+    for mid, _ in selected:
+        for ts in testsets:
+            row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
+            out.append(row['raw_line'] + '\n')
+    out.append(header_lines[-1])  # closing border
+    content = ''.join(out)
+
+    if overwrite:
+        tmp = out_path.with_name(out_path.name + '.tmp')
+        with open(tmp, 'w') as f:
+            f.write(content)
+        os.replace(tmp, out_path)  # atomic; old file intact until this instant
+    else:
+        needs_separator = out_path.exists() and out_path.stat().st_size > 0
+        with open(out_path, 'a') as f:
+            if needs_separator:
+                f.write('\n')
+            f.write(content)
+
+
+def prune_checkpoints(keep_mids, ranked_mids, pred_root, ckpt_root, dry_run):
+    """Delete ckpt files and e_preds dirs of ranked method_ids outside keep_mids.
+    Unmappable method_ids are skipped entirely (kept for safety)."""
+    # ckpt files referenced by any kept method (multi-resolution share guard).
+    keep_ckpts = set()
+    for mid in keep_mids:
+        _, ckpt = method_id_to_paths(mid, pred_root, ckpt_root)
+        if ckpt is not None:
+            keep_ckpts.add(ckpt)
+
+    epreds_del, ckpts_del, skipped = [], set(), []
+    for mid in sorted(ranked_mids - keep_mids):
+        e_dir, ckpt = method_id_to_paths(mid, pred_root, ckpt_root)
+        if ckpt is None:                       # unmappable -> off-limits
+            skipped.append(mid)
+            continue
+        if e_dir.exists():
+            epreds_del.append(e_dir)
+        if ckpt not in keep_ckpts and ckpt.exists():
+            ckpts_del.add(ckpt)
+    ckpts_del = sorted(ckpts_del)
+
+    print()
+    print(f"=== prune manifest ({'DRY RUN' if dry_run else 'DELETING'}) ===")
+    print(f"e_preds dirs to delete ({len(epreds_del)}):")
+    for p in epreds_del:
+        print(f"  - {p}")
+    print(f"ckpt files to delete ({len(ckpts_del)}):")
+    for p in ckpts_del:
+        print(f"  - {p}")
+    if skipped:
+        print(f"skipped — unmappable, kept for safety ({len(skipped)}):")
+        for m in skipped:
+            print(f"  - {m}")
+
+    if dry_run:
+        print("dry run — nothing deleted.")
+        return
+
+    for p in epreds_del:
+        shutil.rmtree(p)
+    for p in ckpts_del:
+        p.unlink()
+    for d in {c.parent for c in ckpts_del}:   # remove ckpt folders left empty
+        if d.exists() and not any(d.iterdir()):
+            d.rmdir()
+            print(f"removed empty dir: {d}")
+    print(f"pruned {len(epreds_del)} e_preds dir(s), {len(ckpts_del)} ckpt file(s).")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
 
-    # Default task: try config; fall back to 'DIS5K' if config import fails (e.g. CWD without scripts/train.sh).
+    # Default task: try config; fall back to 'DIS5K' if config import fails.
     try:
         from configs.config import config as _cfg
         _default_task = _cfg.task
@@ -97,11 +212,24 @@ def main():
                         help=f'Task name (default: {_default_task})')
     parser.add_argument('--metric', type=str, default=None,
                         help='Metric to optimize (default: per-task — Matting=SAD, others=maxFm)')
+    parser.add_argument('--top_n', type=int, default=5,
+                        help='Keep the best N checkpoints (default: 5; boundary ties included)')
     parser.add_argument('--e_results_dir', type=str, default='e_results',
                         help='Directory containing <testset>_eval.log files (default: ./e_results)')
+    parser.add_argument('--pred_root', type=str, default='e_preds',
+                        help='Root of prediction folders (default: ./e_preds)')
+    parser.add_argument('--ckpt_root', type=str, default='ckpts',
+                        help='Root of checkpoint folders (default: ./ckpts)')
     parser.add_argument('--overwrite', action='store_true',
-                        help='Overwrite the output <task>.log instead of appending (default: append).')
+                        help='Overwrite <task>.log atomically instead of appending.')
+    parser.add_argument('--no_prune', action='store_true',
+                        help='Do NOT delete checkpoints/predictions outside the top-N.')
+    parser.add_argument('--dry_run', action='store_true',
+                        help='With pruning on, only print the deletion manifest.')
     args = parser.parse_args()
+
+    if args.top_n < 1:
+        parser.error('--top_n must be >= 1')
 
     fields = TASK_TO_FIELDS[args.task]
     metric = args.metric or TASK_TO_DEFAULT_METRIC[args.task]
@@ -125,7 +253,7 @@ def main():
         if header_lines is None:
             header_lines = hdr
 
-    # Sanity: detect placeholder column (chosen metric is .000 everywhere → not computed for this task).
+    # Sanity: detect placeholder column (chosen metric is .000 everywhere).
     all_vals = [r['metrics'][metric] for ts in testsets for r in per_ts_rows[ts]]
     if all_vals and all((v != v) or abs(v) < 1e-9 for v in all_vals):
         raise SystemExit(
@@ -136,7 +264,7 @@ def main():
     # Collect method ids that appear in *every* testset.
     sets_per_ts = [set(r['method_id'] for r in per_ts_rows[ts]) for ts in testsets]
     full_coverage = set.intersection(*sets_per_ts) if sets_per_ts else set()
-    skipped = set.union(*sets_per_ts) - full_coverage if sets_per_ts else set()
+    skipped_partial = set.union(*sets_per_ts) - full_coverage if sets_per_ts else set()
 
     method_means = {}
     for mid in sorted(full_coverage):
@@ -155,37 +283,32 @@ def main():
     if not method_means:
         raise SystemExit("No method has rows in every testset; cannot rank.")
 
-    best_value = max(method_means.values()) if direction == 'higher' else min(method_means.values())
-    best_methods = [mid for mid, mv in method_means.items() if abs(mv - best_value) <= TIE_TOL]
-    best_methods.sort()
+    selected = select_top_n(method_means, direction, args.top_n)
+    keep_mids = set(mid for mid, _ in selected)
+    ranked_mids = set(method_means.keys())
 
     out_path = e_dir / f'{args.task}.log'
-    mode = 'w' if args.overwrite else 'a'
-    needs_separator = (mode == 'a' and out_path.exists() and out_path.stat().st_size > 0)
-    with open(out_path, mode) as f:
-        if needs_separator:
-            f.write('\n')
-        f.write(f"# select_best_ckpt: metric={metric} ({direction}-better), best mean={best_value:.6f}, "
-                f"n_methods_ranked={len(method_means)}\n")
-        f.writelines(header_lines)
-        for mid in best_methods:
-            for ts in testsets:
-                row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
-                f.write(row['raw_line'] + '\n')
-        f.write(header_lines[-1])  # closing border (matches the 1st/3rd top line)
+    write_result_log(out_path, args.overwrite, header_lines, selected,
+                     per_ts_rows, testsets, metric, direction,
+                     len(method_means), args.top_n)
 
     # Summary
-    print(f"Task:              {args.task}")
-    print(f"Metric:            {metric} ({direction}-better)")
-    print(f"Testsets ({len(testsets)}):       {testsets}")
-    print(f"Methods ranked:    {len(method_means)} (full coverage)")
-    if skipped:
-        print(f"Skipped (partial): {len(skipped)} method(s) without rows in every testset")
-    print(f"Best mean {metric}: {best_value:.6f}")
-    print(f"Best method(s) ({len(best_methods)}):")
-    for mid in best_methods:
-        print(f"  - {mid}")
+    print(f"Task:            {args.task}")
+    print(f"Metric:          {metric} ({direction}-better)")
+    print(f"Testsets ({len(testsets)}):     {testsets}")
+    print(f"Methods ranked:  {len(method_means)} (full coverage)")
+    if skipped_partial:
+        print(f"Partial coverage (not ranked, not pruned): {len(skipped_partial)}")
+    print(f"Top-{args.top_n} ({len(selected)} selected, best->worst):")
+    for rank, (mid, mean) in enumerate(selected, 1):
+        print(f"  {rank}. {mid}  mean {metric}={mean:.6f}")
     print(f"Wrote: {out_path}")
+
+    if args.no_prune:
+        print("Pruning disabled (--no_prune).")
+    else:
+        prune_checkpoints(keep_mids, ranked_mids, args.pred_root,
+                          args.ckpt_root, args.dry_run)
 
 
 if __name__ == '__main__':

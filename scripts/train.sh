@@ -4,9 +4,9 @@
 method=${1:-"BiRefNet2"}
 task=$(python3 -m configs.config --print_task)
 case "${task}" in
-    'DIS5K') epochs=50 && save_last=20 && save_step=5 ;;
-    'COD') epochs=30 && save_last=20 && save_step=5 ;;
-    'HRSOD') epochs=20 && save_last=10 && save_step=5 ;;
+    'DIS5K') epochs=50 && save_last=20 && save_step=2 ;;
+    'COD') epochs=30 && save_last=20 && save_step=2 ;;
+    'HRSOD') epochs=20 && save_last=10 && save_step=2 ;;
     'General') epochs=200 && save_last=50 && save_step=5 ;;
     'General-2K') epochs=250 && save_last=50 && save_step=5 ;;
     'Matting') epochs=50 && save_last=20 && save_step=10 ;;

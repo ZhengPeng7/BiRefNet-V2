@@ -12,4 +12,7 @@ for run_id in $(seq 0 $((N_RUNS - 1))); do
     bash scripts/test.sh ${devices_test} e_preds config.size "ckpts/${method}"
 done
 
+# Rank all runs/epochs, keep top-N checkpoints, prune the rest to save disk.
+python3 tools/select_best_ckpt.py --overwrite
+
 hostname
