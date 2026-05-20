@@ -14,7 +14,7 @@ rjob submit --name=${rjob_name} --gpu=${GPU_num} --memory=$(( GPU_num * 230000))
     --priority=9 --backoff_limit 5 \
     --mount=gpfs://gpfs1/ma4agi-gpu:/mnt/shared-storage-user/ma4agi-gpu \
     --mount=gpfs://gpfs2/single-cell:/mnt/shared-storage-gpfs2/single-cell \
-    --image=registry.h.pjlab.org.cn/ailab-ma4agismall-ma4agismall_cpu/peng-dev:peng-dev-v3-20260216010136 \
+    --image=registry.h.pjlab.org.cn/ailab-ma4agismall-ma4agismall_cpu/peng-p:peng-dev-p-20260520091414 \
     --enable-sshd --private-machine=group --custom-resources brainpp.cn/fuse=1 \
     --host-network=true --auto-restart=always --gang-start=true -e DISTRIBUTED_JOB=true \
     -- bash -exc "
