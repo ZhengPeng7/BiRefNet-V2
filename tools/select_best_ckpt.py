@@ -66,16 +66,12 @@ RESO_SUFFIX_RE = re.compile(r'-reso_\d+x\d+$')
 
 
 def parse_eval_log(log_path, fields):
-    """Parse a PrettyTable-format eval log -> (header_lines, list of {method_id, raw_line, metrics})."""
+    """Parse a PrettyTable-format eval log -> list of {method_id, cells, metrics}."""
     if not log_path.exists():
         raise FileNotFoundError(f"Eval log not found: {log_path}")
-    header_lines = []
     rows = []
     with open(log_path) as f:
         lines = f.readlines()
-    # First 3 non-empty lines are the PrettyTable header (+---+, & header &, +---+).
-    for line in lines[:3]:
-        header_lines.append(line)
     for line in lines:
         s = line.rstrip('\n')
         if not s.startswith('&'):
@@ -85,15 +81,14 @@ def parse_eval_log(log_path, fields):
             continue
         if cells[0] == 'Dataset':  # column header row
             continue
-        method_id = cells[1]
         metrics = {}
         for i, fname in enumerate(fields[2:], start=2):
             try:
                 metrics[fname] = float(cells[i])
             except ValueError:
                 metrics[fname] = float('nan')
-        rows.append({'method_id': method_id, 'raw_line': s, 'metrics': metrics})
-    return header_lines, rows
+        rows.append({'method_id': cells[1], 'cells': cells, 'metrics': metrics})
+    return rows
 
 
 def method_id_to_paths(method_id, pred_root, ckpt_root):
@@ -124,15 +119,28 @@ def select_top_n(method_means, direction, top_n):
     return selected
 
 
-def write_result_log(out_path, overwrite, header_lines, selected, per_ts_rows,
+def write_result_log(out_path, overwrite, selected, per_ts_rows,
                      testsets, metric, direction, n_ranked, top_n, task):
-    """Write top-N rows (best->worst) in PrettyTable format. Overwrite is atomic
-    (write .tmp then os.replace) so the old log stays intact until the swap."""
-    def _ts_metric(mid, ts):
-        row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
-        return row['metrics'][metric]
-
+    """Write top-N rows (best->worst) as a freshly-rendered, column-aligned table.
+    Column widths are the per-column max content width (minimal padding), so rows
+    from independently-formatted eval logs line up. Overwrite is atomic."""
+    fields = TASK_TO_FIELDS[task]
     groups = TASK_TO_METRIC_GROUPS.get(task, {})
+
+    def _row(mid, ts):
+        return next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
+
+    # One block of cell-rows per method, in best->worst order.
+    blocks = [[_row(mid, ts)['cells'] for ts in testsets] for mid, _ in selected]
+
+    # Column widths from the header plus every data cell -> minimal aligned grid.
+    n_col = len(fields)
+    cell_rows = [fields] + [c for blk in blocks for c in blk]
+    widths = [max(len(r[j]) for r in cell_rows) for j in range(n_col)]
+    border = '+' + ''.join('-' * (w + 2) + '+' for w in widths) + '\n'
+
+    def render(cells):
+        return '&' + ''.join(f' {cells[j].center(widths[j])} &' for j in range(n_col)) + '\n'
 
     out = []
     out.append(f"# select_best_ckpt: metric={metric} ({direction}-better), "
@@ -143,15 +151,17 @@ def write_result_log(out_path, overwrite, header_lines, selected, per_ts_rows,
             valid = [ts for ts in ts_list if ts in testsets]
             if not valid:
                 continue
-            gv = sum(_ts_metric(mid, ts) for ts in valid) / len(valid)
+            gv = sum(_row(mid, ts)['metrics'][metric] for ts in valid) / len(valid)
             extra += f', {label}={gv:.4f}'
         out.append(f"# rank {rank}: {mid}  mean={mean:.4f}{extra}\n")
-    out.extend(header_lines)
-    for mid, _ in selected:
-        for ts in testsets:
-            row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
-            out.append(row['raw_line'] + '\n')
-        out.append(header_lines[-1])  # border after each method (last = closing)
+
+    out.append(border)
+    out.append(render(fields))
+    out.append(border)
+    for block in blocks:
+        for cells in block:
+            out.append(render(cells))
+        out.append(border)   # separator after each method (last one closes the table)
     content = ''.join(out)
 
     if overwrite:
@@ -266,12 +276,8 @@ def main():
     e_dir = Path(args.e_results_dir).resolve()
 
     per_ts_rows = {}
-    header_lines = None
     for ts in testsets:
-        hdr, rows = parse_eval_log(e_dir / f'{ts}_eval.log', fields)
-        per_ts_rows[ts] = rows
-        if header_lines is None:
-            header_lines = hdr
+        per_ts_rows[ts] = parse_eval_log(e_dir / f'{ts}_eval.log', fields)
 
     # Sanity: detect placeholder column (chosen metric is .000 everywhere).
     all_vals = [r['metrics'][metric] for ts in testsets for r in per_ts_rows[ts]]
@@ -308,7 +314,7 @@ def main():
     ranked_mids = set(method_means.keys())
 
     out_path = e_dir / f'{args.task}.log'
-    write_result_log(out_path, args.overwrite, header_lines, selected,
+    write_result_log(out_path, args.overwrite, selected,
                      per_ts_rows, testsets, metric, direction,
                      len(method_means), args.top_n, args.task)
 
