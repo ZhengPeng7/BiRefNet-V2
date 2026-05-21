@@ -7,9 +7,9 @@ identifier, ranks them, writes the top-N rows (best->worst) to
 <e_results_dir>/<task>.log, and (unless --no_prune) deletes the ckpts/e_preds
 of every ranked checkpoint outside the top-N.
 
-Default per-task metric:
-  Matting -> SAD (lower better)
-  others  -> maxFm (higher better)
+Default ranking metric per task = the first metric column of TASK_TO_FIELDS
+(ordered by per-task priority): DIS5K/General/General-2K=maxFm, COD/HRSOD=Smeasure,
+Matting=SAD, PolypSeg=meanDice. Override with --metric.
 """
 import argparse
 import os
@@ -44,9 +44,16 @@ TASK_TO_TESTSETS = {
     'PolypSeg':   ['TE-Kvasir', 'TE-CVC-ClinicDB', 'TE-CVC-ColonDB', 'TE-CVC-300', 'TE-ETIS'],
 }
 
-# Per-task default ranking metric.
-TASK_TO_DEFAULT_METRIC = {t: 'maxFm' for t in TASK_TO_FIELDS}
-TASK_TO_DEFAULT_METRIC['Matting'] = 'SAD'
+# Per-task default ranking metric = the first metric column of TASK_TO_FIELDS
+# (those lists are ordered by per-task priority).
+TASK_TO_DEFAULT_METRIC = {t: fields[2] for t, fields in TASK_TO_FIELDS.items()}
+
+# Optional per-task sub-aggregates printed after `mean=` in the rank comments.
+# group_label -> list of testsets to average (subset of TASK_TO_TESTSETS).
+TASK_TO_METRIC_GROUPS = {
+    'DIS5K': {'DIS-VD':  ['DIS-VD'],
+              'DIS-TEs': ['DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']},
+}
 
 HIGH_BETTER = {'maxFm', 'wFmeasure', 'Smeasure', 'meanEm', 'maxEm', 'meanFm',
                'adpEm', 'adpFm', 'mBA', 'maxBIoU', 'meanBIoU', 'meanDice', 'meanIoU'}
@@ -118,20 +125,33 @@ def select_top_n(method_means, direction, top_n):
 
 
 def write_result_log(out_path, overwrite, header_lines, selected, per_ts_rows,
-                     testsets, metric, direction, n_ranked, top_n):
+                     testsets, metric, direction, n_ranked, top_n, task):
     """Write top-N rows (best->worst) in PrettyTable format. Overwrite is atomic
     (write .tmp then os.replace) so the old log stays intact until the swap."""
+    def _ts_metric(mid, ts):
+        row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
+        return row['metrics'][metric]
+
+    groups = TASK_TO_METRIC_GROUPS.get(task, {})
+
     out = []
     out.append(f"# select_best_ckpt: metric={metric} ({direction}-better), "
                f"top_n={top_n}, n_ranked={n_ranked}, n_selected={len(selected)}\n")
     for rank, (mid, mean) in enumerate(selected, 1):
-        out.append(f"# rank {rank}: {mid}  mean={mean:.6f}\n")
+        extra = ''
+        for label, ts_list in groups.items():
+            valid = [ts for ts in ts_list if ts in testsets]
+            if not valid:
+                continue
+            gv = sum(_ts_metric(mid, ts) for ts in valid) / len(valid)
+            extra += f', {label}={gv:.4f}'
+        out.append(f"# rank {rank}: {mid}  mean={mean:.4f}{extra}\n")
     out.extend(header_lines)
     for mid, _ in selected:
         for ts in testsets:
             row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
             out.append(row['raw_line'] + '\n')
-    out.append(header_lines[-1])  # closing border
+        out.append(header_lines[-1])  # border after each method (last = closing)
     content = ''.join(out)
 
     if overwrite:
@@ -290,7 +310,7 @@ def main():
     out_path = e_dir / f'{args.task}.log'
     write_result_log(out_path, args.overwrite, header_lines, selected,
                      per_ts_rows, testsets, metric, direction,
-                     len(method_means), args.top_n)
+                     len(method_means), args.top_n, args.task)
 
     # Summary
     print(f"Task:            {args.task}")
@@ -301,7 +321,7 @@ def main():
         print(f"Partial coverage (not ranked, not pruned): {len(skipped_partial)}")
     print(f"Top-{args.top_n} ({len(selected)} selected, best->worst):")
     for rank, (mid, mean) in enumerate(selected, 1):
-        print(f"  {rank}. {mid}  mean {metric}={mean:.6f}")
+        print(f"  {rank}. {mid}  mean {metric}={mean:.4f}")
     print(f"Wrote: {out_path}")
 
     if args.no_prune:
