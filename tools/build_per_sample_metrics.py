@@ -5,21 +5,34 @@ Layout:
   {scores_dir}/{TASK}/{metric}__{testset}.csv
   Each csv: rows = sample stems; columns = methods.
 
-Why per-sample, persisted as csv:
-  Adding a new method later just appends a column — no re-evaluation of the
-  ones already there. Downstream tools (e.g. find_ranked_samples_from_table.py)
-  read these files and never recompute.
+Correctness — how each metric's per-sample value is defined so that the
+COLUMN MEAN reconciles exactly with the paper-style dataset-level metric:
+
+  * Sm, MAE, MSE, wFm, meanFm, adpFm, meanEm, adpEm, HCE
+      Per-image scalar. Dataset value = mean over images. Column mean == dataset.
+
+  * maxFm, maxEm  ← the subtle ones
+      Paper dataset maxFm = max over thresholds of the MEAN F-curve across
+      images, attained at a single GLOBAL threshold t*. So the per-sample
+      value stored here is F(t*, image) — that image's F-measure evaluated at
+      the dataset-global optimal threshold (NOT each image's own best
+      threshold). Then  mean_i F(t*, i) == mean_curve[t*] == dataset maxFm.
+      t* is computed per (method, testset): a two-pass procedure — pass 1
+      accumulates every image's 256-bin F/E curve, pass 2 indexes them at the
+      argmax of the averaged curve.
 
 Incremental by default:
   A given (method × testset) is skipped if the method's column is already
   populated for ALL samples present in predictions/. Pass --force to recompute.
+  Re-running --methods X --force refreshes only X's column (and X's own t*);
+  other methods' columns are preserved verbatim.
 
 Usage:
   python tools/build_per_sample_metrics.py \\
-      --methods MVANet,BiRefNet,IS-Net,PGNet,BASNet,HRNet \\
+      --methods BiRefNet2,BiRefNet,... \\
       --task DIS5K \\
       --testsets DIS-VD,DIS-TE1,DIS-TE2,DIS-TE3,DIS-TE4 \\
-      --metrics maxFm,wFm,Sm,MAE,MSE,maxEm,meanEm,adpEm,adpFm,meanFm
+      --metrics maxFm,wFm,Sm,MAE,MSE,maxEm,meanEm,adpEm,adpFm,meanFm,HCE
 """
 import os
 import sys
@@ -34,26 +47,14 @@ from tqdm import tqdm
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_REPO_ROOT, 'BiRefNet2'))
-from metrics import FMeasure, SMeasure, MAEMeasure, MSEMeasure, EMeasure, WeightedFMeasure
+from metrics import (FMeasure, SMeasure, MAEMeasure, MSEMeasure, EMeasure,
+                     WeightedFMeasure, HCEMeasure, _load_skeleton)
 
-
-# kernel_name -> measure class
-_KERNELS = {'F': FMeasure, 'WF': WeightedFMeasure, 'S': SMeasure,
-            'MAE': MAEMeasure, 'MSE': MSEMeasure, 'E': EMeasure}
-
-# metric_name -> (kernel_name, scalar extractor from kernel.get_results())
-_METRIC_SPEC = {
-    'maxFm':  ('F',   lambda r: float(r['fm']['curve'].max())),
-    'meanFm': ('F',   lambda r: float(r['fm']['curve'].mean())),
-    'adpFm':  ('F',   lambda r: float(r['fm']['adp'])),
-    'wFm':    ('WF',  lambda r: float(r['wfm'])),
-    'Sm':     ('S',   lambda r: float(r['sm'])),
-    'MAE':    ('MAE', lambda r: float(r['mae'])),
-    'MSE':    ('MSE', lambda r: float(r['mse'])),
-    'maxEm':  ('E',   lambda r: float(r['em']['curve'].max())),
-    'meanEm': ('E',   lambda r: float(r['em']['curve'].mean())),
-    'adpEm':  ('E',   lambda r: float(r['em']['adp'])),
-}
+# All metric names this tool can produce.
+VALID_METRICS = {'maxFm', 'meanFm', 'adpFm', 'wFm', 'Sm', 'MAE', 'MSE',
+                 'maxEm', 'meanEm', 'adpEm', 'HCE'}
+# Metrics that require the dataset-global optimal threshold (two-pass).
+GLOBAL_THRESHOLD_METRICS = {'maxFm', 'maxEm'}
 
 
 def _csv_path(scores_dir, task, metric, testset):
@@ -104,8 +105,14 @@ def _list_pred_stems(method_dir, testset):
                    if f.lower().endswith(('.png', '.jpg', '.jpeg'))})
 
 
-def _compute_all_metrics_one_sample(gt_path, pred_path, metrics):
-    """Load gt + pred once, compute every requested metric. Returns dict[metric] -> float or None."""
+def _compute_one_image(gt_path, pred_path, metrics):
+    """Pass-1 per-image computation.
+
+    Returns a dict holding the final scalar for every threshold-free metric,
+    plus the raw 256-bin '_F_curve' / '_E_curve' when a max-* metric is needed
+    (those are reduced to scalars later, against the dataset-global threshold).
+    Returns None if gt or pred cannot be read.
+    """
     gt = cv2.imread(gt_path, cv2.IMREAD_GRAYSCALE)
     if gt is None:
         return None
@@ -115,21 +122,55 @@ def _compute_all_metrics_one_sample(gt_path, pred_path, metrics):
     if pred.shape != gt.shape:
         pred = cv2.resize(pred, (gt.shape[1], gt.shape[0]))
 
-    # One kernel instance per unique kernel needed (avoid recomputing F twice for maxFm+adpFm)
-    needed_kernels = {_METRIC_SPEC[m][0] for m in metrics}
-    kernel_results = {}
-    for kn in needed_kernels:
-        meas = _KERNELS[kn]()
-        meas.step(pred=pred, gt=gt)
-        kernel_results[kn] = meas.get_results()
-
+    need = set(metrics)
     out = {}
-    for m in metrics:
-        kn, ext = _METRIC_SPEC[m]
-        try:
-            out[m] = ext(kernel_results[kn])
-        except Exception:
-            out[m] = None
+
+    if need & {'maxFm', 'meanFm', 'adpFm'}:
+        fm = FMeasure()
+        fm.step(pred=pred, gt=gt)
+        r = fm.get_results()
+        curve = np.asarray(r['fm']['curve'], dtype=np.float64)
+        if 'maxFm' in need:
+            out['_F_curve'] = curve            # reduced to maxFm in pass 2
+        if 'meanFm' in need:
+            out['meanFm'] = float(curve.mean())
+        if 'adpFm' in need:
+            out['adpFm'] = float(r['fm']['adp'])
+
+    if need & {'maxEm', 'meanEm', 'adpEm'}:
+        em = EMeasure()
+        em.step(pred=pred, gt=gt)
+        r = em.get_results()
+        curve = np.asarray(r['em']['curve'], dtype=np.float64)
+        if 'maxEm' in need:
+            out['_E_curve'] = curve
+        if 'meanEm' in need:
+            out['meanEm'] = float(curve.mean())
+        if 'adpEm' in need:
+            out['adpEm'] = float(r['em']['adp'])
+
+    if 'wFm' in need:
+        wf = WeightedFMeasure()
+        wf.step(pred=pred, gt=gt)
+        out['wFm'] = float(wf.get_results()['wfm'])
+    if 'Sm' in need:
+        s = SMeasure()
+        s.step(pred=pred, gt=gt)
+        out['Sm'] = float(s.get_results()['sm'])
+    if 'MAE' in need:
+        m = MAEMeasure()
+        m.step(pred=pred, gt=gt)
+        out['MAE'] = float(m.get_results()['mae'])
+    if 'MSE' in need:
+        m = MSEMeasure()
+        m.step(pred=pred, gt=gt)
+        out['MSE'] = float(m.get_results()['mse'])
+    if 'HCE' in need:
+        gt_ske = _load_skeleton(gt_path, gt)
+        h = HCEMeasure()
+        h.step(pred=pred, gt=gt, gt_ske=gt_ske)
+        out['HCE'] = float(h.get_results()['hce'])
+
     return out
 
 
@@ -180,40 +221,51 @@ def process_method_testset(args, method, testset):
 
     print(f'  [{method} | {testset}] computing {len(args.metrics)} metrics on {len(valid)} samples...')
 
-    # stem -> dict[metric] -> float
-    scores = {}
+    # ---- Pass 1: per-image (parallel). stem -> dict (scalars + raw curves) ----
+    per_image = {}
 
     def _job(item):
         stem, gt_path, pred_path = item
-        return stem, _compute_all_metrics_one_sample(gt_path, pred_path, args.metrics)
+        return stem, _compute_one_image(gt_path, pred_path, args.metrics)
 
     with ThreadPoolExecutor(max_workers=args.num_workers) as ex:
         futs = [ex.submit(_job, it) for it in valid]
         for fut in tqdm(as_completed(futs), total=len(futs), dynamic_ncols=True,
                         desc=f'{method}/{testset}'):
             stem, res = fut.result()
-            if res is None:
-                continue
-            scores[stem] = res
+            if res is not None:
+                per_image[stem] = res
 
-    # Write per-metric csv: merge into existing file if present
+    # ---- Pass 2: reduce max-* metrics at the dataset-global optimal threshold ----
+    # t* = argmax of the averaged curve over all images of THIS (method, testset).
+    for metric, curve_key in (('maxFm', '_F_curve'), ('maxEm', '_E_curve')):
+        if metric not in args.metrics:
+            continue
+        stems_with = [s for s in per_image if curve_key in per_image[s]]
+        if not stems_with:
+            continue
+        curves = np.stack([per_image[s][curve_key] for s in stems_with])  # (N, 256)
+        t_star = int(curves.mean(axis=0).argmax())
+        for s in stems_with:
+            per_image[s][metric] = float(per_image[s][curve_key][t_star])
+        print(f'    {metric}: global threshold t*={t_star}/{curves.shape[1]} '
+              f'(dataset {metric}={curves.mean(axis=0)[t_star]:.6f})')
+
+    # Final scores: keep only the requested metric scalars (drop raw curves).
+    scores = {stem: {m: d.get(m) for m in args.metrics}
+              for stem, d in per_image.items()}
+
+    # ---- Write per-metric csv: merge into existing file, preserve other methods ----
     for metric in args.metrics:
         path = _csv_path(args.scores_dir, args.task, metric, testset)
         existing_methods, rows = _read_table(path)
-
-        # Ensure every collected stem has a row (might be new)
         for stem in scores:
             rows.setdefault(stem, {})
-
-        # Update this method's column
         for stem, per_metric in scores.items():
             rows[stem][method] = _format_score(per_metric.get(metric))
-
-        # Method order: keep existing order, append new methods (= reproducible)
         methods = list(existing_methods)
         if method not in methods:
             methods.append(method)
-
         _write_table_atomic(path, methods, rows)
 
 
@@ -221,12 +273,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--methods', required=True,
-                        help='Comma-separated method names to compute (e.g. MVANet,BiRefNet,IS-Net)')
+                        help='Comma-separated method names to compute')
     parser.add_argument('--task', default='DIS5K')
     parser.add_argument('--testsets', default='DIS-VD,DIS-TE1,DIS-TE2,DIS-TE3,DIS-TE4',
                         help='Comma- or +-separated list')
     parser.add_argument('--metrics', default='maxFm,wFm,Sm,MAE,MSE,maxEm,meanEm,adpEm,adpFm,meanFm',
-                        help='Comma-separated metric names')
+                        help='Comma-separated metric names (add HCE for DIS5K)')
     parser.add_argument('--pred_root', default=os.path.join(_REPO_ROOT, 'predictions'))
     parser.add_argument('--gt_root', default='/workspace/datasets/others/dis')
     parser.add_argument('--scores_dir',
@@ -241,9 +293,9 @@ def main():
     args.testsets = [t.strip() for t in args.testsets.replace('+', ',').split(',') if t.strip()]
     args.metrics = [m.strip() for m in args.metrics.split(',') if m.strip()]
 
-    unknown = [m for m in args.metrics if m not in _METRIC_SPEC]
+    unknown = [m for m in args.metrics if m not in VALID_METRICS]
     if unknown:
-        sys.exit(f'Unknown metrics: {unknown}. Supported: {sorted(_METRIC_SPEC)}')
+        sys.exit(f'Unknown metrics: {unknown}. Supported: {sorted(VALID_METRICS)}')
 
     for m in args.methods:
         if not os.path.isdir(os.path.join(args.pred_root, args.task, m)):

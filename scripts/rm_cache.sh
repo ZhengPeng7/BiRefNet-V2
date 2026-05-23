@@ -24,6 +24,6 @@ rm -rf images_todo/
 rm -rf predictions/
 
 # Tools cache
-rm -rf tools/vis_res
+# rm -rf tools/vis_res/tmp
 
 clear

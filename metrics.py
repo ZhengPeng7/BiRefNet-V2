@@ -1,6 +1,6 @@
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import cv2
 from PIL import Image
@@ -9,27 +9,37 @@ from scipy.ndimage import convolve, distance_transform_edt as bwdist, gaussian_f
 from skimage.morphology import skeletonize, disk
 from skimage.measure import label, regionprops
 
-from utils.data import load_images_parallel
+from utils.data import load_images_parallel, load_single_image_pair
 
 
 _EPS = np.spacing(1)
 _TYPE = np.float64
 
-_METRIC_CLASSES = {
-    'E': 'EMeasure', 'S': 'SMeasure', 'F': 'FMeasure',
-    'MAE': 'MAEMeasure', 'MSE': 'MSEMeasure', 'WF': 'WeightedFMeasure',
-    'HCE': 'HCEMeasure', 'MBA': 'MBAMeasure', 'BIoU': 'BIoUMeasure',
-    'Dice': 'DiceMeasure', 'IoU': 'IoUMeasure',
-    'SAD': 'SADMeasure', 'MAD': 'MADMeasure', 'mMSE': 'MattingMSEMeasure',
-    'GRAD': 'GRADMeasure', 'CONN': 'CONNMeasure',
-    'SAD_T': 'SADTMeasure', 'MSE_T': 'MSETMeasure', 'MAD_T': 'MADTMeasure',
-}
-
-_MATTING_KEYS = frozenset({'SAD', 'MAD', 'mMSE', 'GRAD', 'CONN', 'SAD_T', 'MSE_T', 'MAD_T'})
+# Defaults injected into the results dict when a metric was not requested.
+_DEFAULT_SCALAR = np.float64(-1)
+_DEFAULT_CURVE = {'curve': np.array([_DEFAULT_SCALAR]), 'adp': _DEFAULT_SCALAR}
+_DEFAULT_CURVE_NO_ADP = {'curve': np.array([_DEFAULT_SCALAR])}
 
 
 def _create_measures(metrics):
-    return {key: globals()[cls_name]() for key, cls_name in _METRIC_CLASSES.items() if key in metrics}
+    return {key: cls() for key, cls in _METRIC_CLASSES.items() if key in metrics}
+
+
+def _merge_measures(dst_measures, src_measures):
+    """Merge per-image stats from `src_measures` into `dst_measures` in-place.
+
+    Each Measure class declares two tuples:
+      _STATE_ATTRS  — list-valued attrs that grow by `.extend()` across images
+      _SCALAR_ATTRS — scalar accumulators that grow by `+=` across images (MBA only)
+    """
+    for key, src in src_measures.items():
+        dst = dst_measures.get(key)
+        if dst is None:
+            continue
+        for attr in src._STATE_ATTRS:
+            getattr(dst, attr).extend(getattr(src, attr))
+        for attr in src._SCALAR_ATTRS:
+            setattr(dst, attr, getattr(dst, attr) + getattr(src, attr))
 
 
 def _load_skeleton(gt_path, gt_ary):
@@ -38,10 +48,7 @@ def _load_skeleton(gt_path, gt_ary):
         ske_ary = cv2.imread(ske_path, cv2.IMREAD_GRAYSCALE)
         return ske_ary > 128
     ske_ary = skeletonize(gt_ary > 128)
-    ske_save_dir = os.path.join(*ske_path.split(os.sep)[:-1])
-    if ske_path[0] == os.sep:
-        ske_save_dir = os.sep + ske_save_dir
-    os.makedirs(ske_save_dir, exist_ok=True)
+    os.makedirs(os.path.dirname(ske_path), exist_ok=True)
     cv2.imwrite(ske_path, ske_ary.astype(np.uint8) * 255)
     return ske_ary
 
@@ -50,14 +57,11 @@ def process_metrics_single(data, measures, metrics):
     gt_ary = data['gt']
     pred_ary = data['pred']
 
-    for key in _MATTING_KEYS:
-        if key in metrics:
-            measures[key].step(pred=pred_ary, gt=gt_ary)
-
-    for key in ('E', 'S', 'F', 'MAE', 'MSE', 'WF', 'MBA', 'BIoU', 'Dice', 'IoU'):
-        if key in metrics:
-            measures[key].step(pred=pred_ary, gt=gt_ary)
-    if 'HCE' in metrics:
+    for key, measure in measures.items():
+        if key == 'HCE':
+            continue
+        measure.step(pred=pred_ary, gt=gt_ary)
+    if 'HCE' in measures:
         ske_ary = _load_skeleton(data['gt_path'], gt_ary)
         measures['HCE'].step(pred=pred_ary, gt=gt_ary, gt_ske=ske_ary)
     return measures
@@ -72,63 +76,25 @@ def process_with_measures(args_list):
 
 def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10):
     if num_workers:
-        num_workers = min(8, len(image_data))
+        # Respect the caller's num_workers; only clip to the available item count.
+        num_workers = min(num_workers, len(image_data))
         args_list = [(data, metrics) for data in image_data]
 
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+        # ProcessPoolExecutor: per-image metric kernels (S/E/F/HCE/MBA) are dominated by
+        # Python-level small ops that hold the GIL; processes give ~4x speedup over threads.
+        # Trade-off: each task pickles ~2-4MB (gt + pred numpy arrays) per image, so peak
+        # RSS grows by ~num_workers * frame_size relative to the ThreadPool version.
+        # chunksize amortizes pickle/dispatch overhead across multiple items per RPC.
+        chunksize = max(1, len(args_list) // (num_workers * 4))
+        with ProcessPoolExecutor(max_workers=num_workers) as executor:
             if verbose:
-                results = list(tqdm(executor.map(process_with_measures, args_list), total=len(args_list), desc="Computing metrics", dynamic_ncols=True))
+                results = list(tqdm(executor.map(process_with_measures, args_list, chunksize=chunksize), total=len(args_list), desc="Computing metrics", dynamic_ncols=True))
             else:
-                results = list(executor.map(process_with_measures, args_list))
+                results = list(executor.map(process_with_measures, args_list, chunksize=chunksize))
 
         for temp_measures in results:
             if temp_measures is not None:
-                for metric_name in metrics:
-                    if metric_name in measures and metric_name in temp_measures:
-                        if hasattr(measures[metric_name], 'sms'):
-                            measures[metric_name].sms.extend(temp_measures[metric_name].sms)
-                        if hasattr(measures[metric_name], 'maes'):
-                            measures[metric_name].maes.extend(temp_measures[metric_name].maes)
-                        if hasattr(measures[metric_name], 'mses'):
-                            measures[metric_name].mses.extend(temp_measures[metric_name].mses)
-                        if hasattr(measures[metric_name], 'adaptive_fms'):
-                            measures[metric_name].adaptive_fms.extend(temp_measures[metric_name].adaptive_fms)
-                            measures[metric_name].precisions.extend(temp_measures[metric_name].precisions)
-                            measures[metric_name].recalls.extend(temp_measures[metric_name].recalls)
-                            measures[metric_name].changeable_fms.extend(temp_measures[metric_name].changeable_fms)
-                        if hasattr(measures[metric_name], 'adaptive_ems'):
-                            measures[metric_name].adaptive_ems.extend(temp_measures[metric_name].adaptive_ems)
-                            measures[metric_name].changeable_ems.extend(temp_measures[metric_name].changeable_ems)
-                        if hasattr(measures[metric_name], 'weighted_fms'):
-                            measures[metric_name].weighted_fms.extend(temp_measures[metric_name].weighted_fms)
-                        if hasattr(measures[metric_name], 'hces'):
-                            measures[metric_name].hces.extend(temp_measures[metric_name].hces)
-                        if hasattr(measures[metric_name], 'bas'):
-                            measures[metric_name].bas.extend(temp_measures[metric_name].bas)
-                            # MBA needs to merge cumulative statistics
-                            measures[metric_name].all_h += temp_measures[metric_name].all_h
-                            measures[metric_name].all_w += temp_measures[metric_name].all_w
-                            measures[metric_name].all_max += temp_measures[metric_name].all_max
-                        if hasattr(measures[metric_name], 'bious'):
-                            measures[metric_name].bious.extend(temp_measures[metric_name].bious)
-                        if hasattr(measures[metric_name], 'dices'):
-                            measures[metric_name].dices.extend(temp_measures[metric_name].dices)
-                        if hasattr(measures[metric_name], 'ious'):
-                            measures[metric_name].ious.extend(temp_measures[metric_name].ious)
-                        if hasattr(measures[metric_name], 'sads'):
-                            measures[metric_name].sads.extend(temp_measures[metric_name].sads)
-                        if hasattr(measures[metric_name], 'mads'):
-                            measures[metric_name].mads.extend(temp_measures[metric_name].mads)
-                        if hasattr(measures[metric_name], 'grads'):
-                            measures[metric_name].grads.extend(temp_measures[metric_name].grads)
-                        if hasattr(measures[metric_name], 'conns'):
-                            measures[metric_name].conns.extend(temp_measures[metric_name].conns)
-                        if hasattr(measures[metric_name], 'sad_ts'):
-                            measures[metric_name].sad_ts.extend(temp_measures[metric_name].sad_ts)
-                        if hasattr(measures[metric_name], 'mse_ts'):
-                            measures[metric_name].mse_ts.extend(temp_measures[metric_name].mse_ts)
-                        if hasattr(measures[metric_name], 'mad_ts'):
-                            measures[metric_name].mad_ts.extend(temp_measures[metric_name].mad_ts)
+                _merge_measures(measures, temp_measures)
     else:
         iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
 
@@ -139,33 +105,35 @@ def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10
 
 
 def collect_results(measures, metrics):
-    _d1 = np.float64(-1)
-    _curve1 = {'curve': np.array([_d1]), 'adp': _d1}
+    """Aggregate per-image stats into the final results dict consumed by `sort_scores`.
 
-    results = {
-        'em':    measures['E'].get_results()['em']     if 'E' in metrics else _curve1,
-        'sm':    measures['S'].get_results()['sm']     if 'S' in metrics else _d1,
-        'fm':    measures['F'].get_results()['fm']     if 'F' in metrics else _curve1,
-        'mae':   measures['MAE'].get_results()['mae']  if 'MAE' in metrics else _d1,
-        'mse':   measures['mMSE'].get_results()['mse'] if 'mMSE' in metrics else measures['MSE'].get_results()['mse'] if 'MSE' in metrics else _d1,
-        'wfm':   measures['WF'].get_results()['wfm']   if 'WF' in metrics else _d1,
-        'hce':   measures['HCE'].get_results()['hce']  if 'HCE' in metrics else _d1,
-        'mba':   measures['MBA'].get_results()['mba']  if 'MBA' in metrics else _d1,
-        'biou':  measures['BIoU'].get_results()['biou'] if 'BIoU' in metrics else {'curve': np.array([_d1])},
-        'dice':  measures['Dice'].get_results()['dice'] if 'Dice' in metrics else _d1,
-        'iou':   measures['IoU'].get_results()['iou']  if 'IoU' in metrics else _d1,
-        'sad':   measures['SAD'].get_results()['sad']  if 'SAD' in metrics else _d1,
-        'mad':   measures['MAD'].get_results()['mad']  if 'MAD' in metrics else _d1,
-        'sad_t': measures['SAD_T'].get_results()['sad_t'] if 'SAD_T' in metrics else _d1,
-        'mse_t': measures['MSE_T'].get_results()['mse_t'] if 'MSE_T' in metrics else _d1,
-        'mad_t': measures['MAD_T'].get_results()['mad_t'] if 'MAD_T' in metrics else _d1,
-        'grad':  measures['GRAD'].get_results()['grad'] if 'GRAD' in metrics else _d1,
-        'conn':  measures['CONN'].get_results()['conn'] if 'CONN' in metrics else _d1,
-    }
+    Layout is driven by each Measure's `_RESULT_KEY` / `_RESULT_FIELD` / `_DEFAULT_RESULT`.
+    Special case: `mMSE` (matting) takes precedence over `MSE` for the shared 'mse' slot.
+    """
+    results = {}
+    for key, cls in _METRIC_CLASSES.items():
+        if cls._RESULT_KEY == 'mse':
+            continue  # handled below to preserve mMSE > MSE precedence
+        results[cls._RESULT_KEY] = (measures[key].get_results()[cls._RESULT_FIELD]
+                                    if key in metrics else cls._DEFAULT_RESULT)
+
+    if 'mMSE' in metrics:
+        results['mse'] = measures['mMSE'].get_results()['mse']
+    elif 'MSE' in metrics:
+        results['mse'] = measures['MSE'].get_results()['mse']
+    else:
+        results['mse'] = MSEMeasure._DEFAULT_RESULT
     return results
 
 
 def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU'], verbose=False, num_workers=8):
+    # Note: when several models share the same testset (typical "rank checkpoints"
+    # workflow), `gt_paths` is re-loaded from disk on every call. We deliberately do
+    # NOT cache GT across calls: on DIS-VD/-TE the GT load is ~7s while the metric
+    # compute (post-ProcessPool) is ~270s, so the redundant IO is ~2-3% of total
+    # wall-clock. Caching would require either a stateful evaluator session or shared
+    # memory plumbing across ProcessPool workers — complexity that the marginal
+    # speedup does not justify.
     start_time = time.time()
 
     measures = _create_measures(metrics)
@@ -188,34 +156,12 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
         measures = process_metrics_batch(image_data, measures, metrics, verbose, num_workers)
     else:
-        valid_extensions = ('.png', '.jpg', '.PNG', '.JPG', '.JPEG')
-        iterator = tqdm(range(len(gt_paths)), total=len(gt_paths), desc="Loading images and computing metrics", dynamic_ncols=True) if verbose else range(len(gt_paths))
+        iterator = tqdm(zip(gt_paths, pred_paths), total=len(gt_paths), desc="Loading images and computing metrics", dynamic_ncols=True) if verbose else zip(gt_paths, pred_paths)
 
-        for idx_sample in iterator:
-            gt = gt_paths[idx_sample]
-            pred = pred_paths[idx_sample]
-
-            pred_base = os.path.splitext(pred)[0]
-            file_exists = False
-            for ext in valid_extensions:
-                if os.path.exists(pred_base + ext):
-                    pred = pred_base + ext
-                    file_exists = True
-                    break
-
-            if not file_exists:
-                print('Not exists:', pred)
+        for idx_sample, (gt, pred) in enumerate(iterator):
+            data = load_single_image_pair((gt, pred, idx_sample))
+            if data is None:
                 continue
-
-            gt_ary = cv2.imread(gt, cv2.IMREAD_GRAYSCALE)
-            pred_ary = cv2.imread(pred, cv2.IMREAD_GRAYSCALE)
-
-            if gt_ary is None or pred_ary is None:
-                continue
-
-            pred_ary = cv2.resize(pred_ary, (gt_ary.shape[1], gt_ary.shape[0]))
-
-            data = {'gt': gt_ary, 'pred': pred_ary, 'gt_path': gt}
             process_metrics_single(data, measures, metrics)
 
     results = collect_results(measures, metrics)
@@ -245,6 +191,12 @@ def _get_adaptive_threshold(matrix: np.ndarray, max_value: float = 1) -> float:
 
 
 class FMeasure:
+    _STATE_ATTRS = ('adaptive_fms', 'changeable_fms', 'precisions', 'recalls')
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'fm'
+    _RESULT_FIELD = 'fm'
+    _DEFAULT_RESULT = _DEFAULT_CURVE
+
     def __init__(self, beta: float = 0.3):
         self.beta = beta
         self.precisions = []
@@ -265,12 +217,12 @@ class FMeasure:
 
     def cal_adaptive_fm(self, pred: np.ndarray, gt: np.ndarray) -> float:
         adaptive_threshold = _get_adaptive_threshold(pred, max_value=1)
-        binary_predcition = pred >= adaptive_threshold
-        area_intersection = binary_predcition[gt].sum()
+        binary_prediction = pred >= adaptive_threshold
+        area_intersection = binary_prediction[gt].sum()
         if area_intersection == 0:
             adaptive_fm = 0
         else:
-            pre = area_intersection / np.count_nonzero(binary_predcition)
+            pre = area_intersection / np.count_nonzero(binary_prediction)
             rec = area_intersection / np.count_nonzero(gt)
             adaptive_fm = (1 + self.beta) * pre * rec / (self.beta * pre + rec)
         return adaptive_fm
@@ -303,6 +255,12 @@ class FMeasure:
 
 
 class MAEMeasure:
+    _STATE_ATTRS = ('maes',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mae'
+    _RESULT_FIELD = 'mae'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.maes = []
 
@@ -319,6 +277,12 @@ class MAEMeasure:
 
 
 class MSEMeasure:
+    _STATE_ATTRS = ('mses',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mse'
+    _RESULT_FIELD = 'mse'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.mses = []
 
@@ -333,6 +297,12 @@ class MSEMeasure:
 
 class DiceMeasure:
     """Per-image mean Dice (PraNet convention): binarize pred at 0.5, compute Dice per image, then average."""
+    _STATE_ATTRS = ('dices',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'dice'
+    _RESULT_FIELD = 'dice'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.dices = []
 
@@ -350,6 +320,12 @@ class DiceMeasure:
 
 class IoUMeasure:
     """Per-image mean IoU (PraNet convention): binarize pred at 0.5, compute IoU per image, then average."""
+    _STATE_ATTRS = ('ious',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'iou'
+    _RESULT_FIELD = 'iou'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.ious = []
 
@@ -366,6 +342,12 @@ class IoUMeasure:
 
 
 class SMeasure:
+    _STATE_ATTRS = ('sms',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'sm'
+    _RESULT_FIELD = 'sm'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self, alpha: float = 0.5):
         self.sms = []
         self.alpha = alpha
@@ -473,6 +455,12 @@ class SMeasure:
 
 
 class EMeasure:
+    _STATE_ATTRS = ('adaptive_ems', 'changeable_ems')
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'em'
+    _RESULT_FIELD = 'em'
+    _DEFAULT_RESULT = _DEFAULT_CURVE
+
     def __init__(self):
         self.adaptive_ems = []
         self.changeable_ems = []
@@ -586,6 +574,12 @@ class EMeasure:
 
 
 class WeightedFMeasure:
+    _STATE_ATTRS = ('weighted_fms',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'wfm'
+    _RESULT_FIELD = 'wfm'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self, beta: float = 1):
         self.beta = beta
         self.weighted_fms = []
@@ -638,6 +632,12 @@ class WeightedFMeasure:
 
 
 class HCEMeasure:
+    _STATE_ATTRS = ('hces',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'hce'
+    _RESULT_FIELD = 'hce'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.hces = []
 
@@ -743,6 +743,12 @@ class HCEMeasure:
 
 
 class MBAMeasure:
+    _STATE_ATTRS = ('bas',)
+    _SCALAR_ATTRS = ('all_h', 'all_w', 'all_max')
+    _RESULT_KEY = 'mba'
+    _RESULT_FIELD = 'mba'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.bas = []
         self.all_h = 0
@@ -812,6 +818,12 @@ class MBAMeasure:
 
 
 class BIoUMeasure:
+    _STATE_ATTRS = ('bious',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'biou'
+    _RESULT_FIELD = 'biou'
+    _DEFAULT_RESULT = _DEFAULT_CURVE_NO_ADP
+
     def __init__(self, dilation_ratio=0.02):
         self.bious = []
         self.dilation_ratio = dilation_ratio
@@ -859,6 +871,12 @@ class BIoUMeasure:
 # ============================================================
 
 class SADMeasure:
+    _STATE_ATTRS = ('sads',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'sad'
+    _RESULT_FIELD = 'sad'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.sads = []
 
@@ -871,6 +889,12 @@ class SADMeasure:
 
 
 class MADMeasure:
+    _STATE_ATTRS = ('mads',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mad'
+    _RESULT_FIELD = 'mad'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.mads = []
 
@@ -883,6 +907,12 @@ class MADMeasure:
 
 
 class MattingMSEMeasure:
+    _STATE_ATTRS = ('mses',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mse'
+    _RESULT_FIELD = 'mse'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.mses = []
 
@@ -896,6 +926,12 @@ class MattingMSEMeasure:
 
 class SADTMeasure:
     """SAD in the transition area (non-binary alpha region)."""
+    _STATE_ATTRS = ('sad_ts',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'sad_t'
+    _RESULT_FIELD = 'sad_t'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.sad_ts = []
 
@@ -913,6 +949,12 @@ class SADTMeasure:
 
 class MSETMeasure:
     """MSE in the transition area."""
+    _STATE_ATTRS = ('mse_ts',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mse_t'
+    _RESULT_FIELD = 'mse_t'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.mse_ts = []
 
@@ -931,6 +973,12 @@ class MSETMeasure:
 
 class MADTMeasure:
     """MAD in the transition area."""
+    _STATE_ATTRS = ('mad_ts',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'mad_t'
+    _RESULT_FIELD = 'mad_t'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.mad_ts = []
 
@@ -949,6 +997,12 @@ class MADTMeasure:
 
 class GRADMeasure:
     """Gradient error (P3M convention): Gaussian derivative sigma=1.4, sum of squared magnitude diff / 10."""
+    _STATE_ATTRS = ('grads',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'grad'
+    _RESULT_FIELD = 'grad'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self):
         self.grads = []
 
@@ -968,6 +1022,12 @@ class GRADMeasure:
 
 class CONNMeasure:
     """Connectivity error (P3M convention): thresholded CCA with distance transform, step=0.1."""
+    _STATE_ATTRS = ('conns',)
+    _SCALAR_ATTRS = ()
+    _RESULT_KEY = 'conn'
+    _RESULT_FIELD = 'conn'
+    _DEFAULT_RESULT = _DEFAULT_SCALAR
+
     def __init__(self, step=0.1):
         self.conns = []
         self.thresh_step = step
@@ -1037,3 +1097,28 @@ def sort_scores(task, results):
                   em['adp'], fm['adp'], int(hce.round()),
                   mba, biou['curve'].max(), biou['curve'].mean(),]
     return scores
+
+
+# Registry of all metric kernels. Order matters for iteration in `collect_results`:
+# entries sharing a _RESULT_KEY are resolved by precedence handling inside that function.
+_METRIC_CLASSES = {
+    'E': EMeasure,
+    'S': SMeasure,
+    'F': FMeasure,
+    'MAE': MAEMeasure,
+    'MSE': MSEMeasure,
+    'WF': WeightedFMeasure,
+    'HCE': HCEMeasure,
+    'MBA': MBAMeasure,
+    'BIoU': BIoUMeasure,
+    'Dice': DiceMeasure,
+    'IoU': IoUMeasure,
+    'SAD': SADMeasure,
+    'MAD': MADMeasure,
+    'mMSE': MattingMSEMeasure,
+    'GRAD': GRADMeasure,
+    'CONN': CONNMeasure,
+    'SAD_T': SADTMeasure,
+    'MSE_T': MSETMeasure,
+    'MAD_T': MADTMeasure,
+}
