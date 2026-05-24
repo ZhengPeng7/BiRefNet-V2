@@ -272,12 +272,23 @@ def main():
     else:
         parser.error(f"Metric {metric!r} direction unknown — extend HIGH_BETTER/LOW_BETTER.")
 
-    testsets = TASK_TO_TESTSETS[args.task]
     e_dir = Path(args.e_results_dir).resolve()
 
-    per_ts_rows = {}
-    for ts in testsets:
-        per_ts_rows[ts] = parse_eval_log(e_dir / f'{ts}_eval.log', fields)
+    # Use only testsets whose eval log actually exists, so partial-eval runs
+    # (e.g. only DIS-VD evaluated) can still be ranked with what's available.
+    testsets_expected = TASK_TO_TESTSETS[args.task]
+    testsets = [ts for ts in testsets_expected if (e_dir / f'{ts}_eval.log').exists()]
+    missing_testsets = [ts for ts in testsets_expected if ts not in testsets]
+    if not testsets:
+        raise SystemExit(
+            f"No eval logs found in {e_dir} for task {args.task} "
+            f"(looked for: {testsets_expected})."
+        )
+    if missing_testsets:
+        print(f"Note: {len(missing_testsets)} testset(s) missing eval log, "
+              f"skipping: {missing_testsets}")
+
+    per_ts_rows = {ts: parse_eval_log(e_dir / f'{ts}_eval.log', fields) for ts in testsets}
 
     # Sanity: detect placeholder column (chosen metric is .000 everywhere).
     all_vals = [r['metrics'][metric] for ts in testsets for r in per_ts_rows[ts]]
