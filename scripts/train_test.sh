@@ -1,16 +1,29 @@
 #!/bin/bash
-# Example: `./scripts/train_test.sh 0,1 3 $(basename "$(pwd)") 0`
+# Example: `./scripts/train_test.sh 0,1 3 $(basename "$(pwd)")`
+# Infer now uses ALL devices in parallel (sharded), eval runs in background.
 
 devices=${1:-"0"} && devices=${devices%%,} && devices=${devices##,}
 N_RUNS=${2:-1}
 task_name=${3:-$(basename "$(pwd)")}
-devices_test=${4:-${devices%%,*}}
 
+# Eval runs in background after each train+infer, overlapping CPU eval with the next
+# iteration's GPU training. Only one eval runs at a time: eval.py does a
+# read-modify-write per row on <testset>_eval.log (keyed by method_name), so two
+# concurrent evals on the same log could lose a row. The wait below serializes them.
+prev_eval_pid=
 for run_id in $(seq 0 $((N_RUNS - 1))); do
     method="${task_name}$( [ ${run_id} -gt 0 ] && echo "_${run_id}" )"
     bash scripts/train.sh ${method} ${devices}
-    bash scripts/test.sh ${devices_test} e_preds config.size "ckpts/${method}"
+    bash scripts/infer.sh ${devices} e_preds config.size "ckpts/${method}"
+
+    [ -n "${prev_eval_pid}" ] && wait "${prev_eval_pid}"
+    bash scripts/eval.sh e_preds "ckpts/${method}" &
+    prev_eval_pid=$!
 done
+
+# Wait for the last eval before ranking + cleanup; required so the rjob host keeps
+# the eval children attached until they finish (rather than orphaning them at exit).
+[ -n "${prev_eval_pid}" ] && wait "${prev_eval_pid}"
 
 # Rank all runs/epochs, keep top-N checkpoints, prune the rest to save disk.
 python3 tools/select_best_ckpt.py --overwrite

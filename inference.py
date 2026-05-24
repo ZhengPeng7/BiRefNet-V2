@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2
 import torch
 import torch.nn.functional as F
+from accelerate import Accelerator, DataLoaderConfiguration
 
 from dataset import MyData
 from models.birefnet2 import BiRefNet2
@@ -19,7 +20,7 @@ mixed_dtype = {'fp16': torch.float16, 'bf16': torch.bfloat16}.get(config.mixed_p
 autocast_ctx = torch.amp.autocast(device_type='cuda', dtype=mixed_dtype) if mixed_dtype else nullcontext()
 
 
-def inference(model, data_loader_test, pred_root, method, testset, device=0, use_async_save=True):
+def inference(model, data_loader_test, pred_root, method, testset, device=0, use_async_save=True, show_progress=True):
     model_training = model.training
     if model_training:
         model.eval()
@@ -30,7 +31,10 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
     test_set_dir = os.path.join(pred_root, method, testset)
     os.makedirs(test_set_dir, exist_ok=True)
 
-    for batch in tqdm(data_loader_test, total=len(data_loader_test), dynamic_ncols=True) if config.verbose_eval else data_loader_test:
+    iterator = data_loader_test
+    if show_progress and config.verbose_eval:
+        iterator = tqdm(data_loader_test, total=len(data_loader_test), dynamic_ncols=True)
+    for batch in iterator:
         inputs = batch[0].to(device)
         label_paths = batch[2]
 
@@ -64,16 +68,26 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
 
 
 def main(args):
-    device = config.device
-    if args.ckpt_folder:
-        print(f'Testing with models in {args.ckpt_folder}')
-    else:
-        print(f'Testing with model {args.ckpt}')
+    # Accelerator handles single-process and multi-process launches identically:
+    # - direct `python inference.py` (no torchrun): num_processes=1, no NCCL init, no-op prepare
+    # - `torchrun --nproc_per_node=N inference.py`: each rank gets a DistributedSampler shard
+    # even_batches=False is critical for inference: skip the default duplicate-sample padding
+    # that DistributedSampler does to equalize batch counts across ranks (needed only for
+    # gradient sync during training). Without it, two ranks could write the same output file.
+    accelerator = Accelerator(dataloader_config=DataLoaderConfiguration(even_batches=False))
+    device = accelerator.device
+
+    if accelerator.is_main_process:
+        if args.ckpt_folder:
+            print(f'Testing with models in {args.ckpt_folder}')
+        else:
+            print(f'Testing with model {args.ckpt}')
 
     if config.model == 'BiRefNet2':
         model = BiRefNet2(bb_pretrained=False)
     else:
-        print(f'Undefined model: {config.model}.')
+        if accelerator.is_main_process:
+            print(f'Undefined model: {config.model}.')
         return
     weights_lst = sorted(
         glob(os.path.join(args.ckpt_folder, '*.pth')) if args.ckpt_folder else [args.ckpt],
@@ -91,17 +105,21 @@ def main(args):
         else:
             data_size = tuple(int(s) for s in args.resolution.split('x'))
     except Exception as e:
-        print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
+        if accelerator.is_main_process:
+            print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
         data_size = config.max_size
 
     for testset in args.testsets.split('+'):
-        print(f'>>>> Testset: {testset}...')
+        if accelerator.is_main_process:
+            print(f'>>>> Testset: {testset}...')
         data_loader_test = torch.utils.data.DataLoader(
             dataset=MyData(testset, data_size=data_size, is_train=False),
             batch_size=config.batch_size_valid, shuffle=False, num_workers=config.num_workers, pin_memory=True
         )
+        data_loader_test = accelerator.prepare(data_loader_test)
         for weights in weights_lst:
-            print(f'\tInferencing {weights}...')
+            if accelerator.is_main_process:
+                print(f'\tInferencing {weights}...')
             state_dict = torch.load(weights, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
@@ -111,7 +129,8 @@ def main(args):
                 method += f"-reso_{'x'.join(map(str, data_size))}"
             inference(
                 model, data_loader_test=data_loader_test, pred_root=args.pred_root,
-                method=method, testset=testset, device=config.device
+                method=method, testset=testset, device=device,
+                show_progress=accelerator.is_main_process,
             )
 
 
