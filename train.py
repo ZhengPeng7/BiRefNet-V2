@@ -27,14 +27,13 @@ def main():
     args = parser.parse_args()
     args.warmup_epochs = max(5, int(args.epochs * 0.05))
 
-    # Adjust per-GPU batch size and gradient accumulation to match global_batch_size
+    # Adjust per-GPU batch size to match global_batch_size across GPUs
     num_gpus = int(os.environ.get('WORLD_SIZE', torch.cuda.device_count() or 1))
     per_gpu_bs = min(config.batch_size, config.global_batch_size // num_gpus)
     per_gpu_bs = max(per_gpu_bs, 1)
-    grad_accum = max(1, config.global_batch_size // (per_gpu_bs * num_gpus))
     config.batch_size = per_gpu_bs
 
-    accelerator = get_accelerator(mixed_precision=config.mixed_precision, gradient_accumulation_steps=grad_accum)
+    accelerator = get_accelerator(mixed_precision=config.mixed_precision)
     device = accelerator.local_process_index
     os.makedirs(args.ckpt_dir, exist_ok=True)
     args.logger = Logger(os.path.join(args.ckpt_dir, "training.log"), accelerator=accelerator)
@@ -48,7 +47,7 @@ def main():
             args.logger.info(f"  {key}: {value}")
     args.logger.info(accelerator.state)
     args.logger.info(f'backbone: {config.bb}, freeze_bb: {config.freeze_bb}.')
-    args.logger.info(f'global_batch_size: {config.global_batch_size}, per_gpu_bs: {per_gpu_bs}, num_gpus: {num_gpus}, grad_accum: {grad_accum}.')
+    args.logger.info(f'global_batch_size: {config.global_batch_size}, per_gpu_bs: {per_gpu_bs}, num_gpus: {num_gpus}.')
 
     if accelerator.is_main_process:
         tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))

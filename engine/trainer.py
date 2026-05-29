@@ -50,7 +50,6 @@ class Trainer:
             loss = loss + loss_out_ref
 
         self.loss_log.update(loss.item(), inputs.size(0))
-        loss = loss / self.accelerator.gradient_accumulation_steps
         self.accelerator.backward(loss)
         grad_clip = getattr(config, 'grad_clip_norm', 0)
         if grad_clip > 0:

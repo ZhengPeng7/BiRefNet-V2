@@ -2,7 +2,7 @@
 .claude/
 =10.1
 DEBUG.md
-CODE_REVIEW.md
+CODE_REVIEW*.md
 comparisons/
 preds-*/
 *.onnx
