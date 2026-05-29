@@ -38,7 +38,7 @@ class MyData(data.Dataset):
         self.data_size = data_size
         self.load_all = config.load_all
         self.load_all_with_parallel = config.load_all_with_parallel
-        valid_extensions = ('.png', '.jpg', '.PNG', '.JPG', '.JPEG')
+        valid_extensions = ('.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG')
 
         if self.is_train and config.auxiliary_classification:
             self.cls_name2id = {_name: _id for _id, _name in enumerate(class_labels_TR_sorted)}

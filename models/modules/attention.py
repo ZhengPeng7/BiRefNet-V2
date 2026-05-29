@@ -6,6 +6,7 @@ from models.modules.utils import build_norm_layer, build_act_layer
 
 
 class FFN(nn.Module):
+    """Token-input FFN: expects and returns (B, N, C). Caller handles BCHW↔BHWC."""
     def __init__(self, dim, hidden_dim=None, drop=0.):
         super().__init__()
         hidden_dim = hidden_dim or dim * 4
@@ -14,15 +15,12 @@ class FFN(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, dim)
         self.drop = nn.Dropout(drop)
 
-    def forward(self, x):
-        B, C, H, W = x.shape
-        x = x.flatten(2).transpose(1, 2)
-        x = self.fc1(x)
+    def forward(self, x_token):
+        x = self.fc1(x_token)
         x = self.act(x)
         x = self.drop(x)
         x = self.fc2(x)
         x = self.drop(x)
-        x = x.transpose(1, 2).reshape(B, C, H, W)
         return x
 
 
@@ -150,20 +148,19 @@ class BoundaryAwareTransformerBlock(nn.Module):
     def forward(self, x):
         B, C, H, W = x.shape
 
+        # Path 1: norm1 + attn — attn requires BCHW (contains BCHW conv branches).
         x_norm = x.flatten(2).transpose(1, 2)
         x_norm = self.norm1(x_norm)
         x_norm = x_norm.transpose(1, 2).reshape(B, C, H, W)
         x = x + self.attn(x_norm)
 
-        x_norm = x.flatten(2).transpose(1, 2)
-        x_norm = self.norm2(x_norm)
-
-        gate = self.gate(x_norm)
-        x_norm = x_norm.transpose(1, 2).reshape(B, C, H, W)
-        ffn_out = self.ffn(x_norm)
-
-        gate = gate.transpose(1, 2).reshape(B, C, H, W)
-        return x + gate * ffn_out
+        # Path 2: norm2 + gate + ffn — stay in BHWC throughout, single reshape at end.
+        x_token = x.flatten(2).transpose(1, 2)
+        x_norm_token = self.norm2(x_token)
+        gate = self.gate(x_norm_token)
+        ffn_out = self.ffn(x_norm_token)
+        combined = (gate * ffn_out).transpose(1, 2).reshape(B, C, H, W)
+        return x + combined
 
 
 class DualBranchDISBlock(nn.Module):
@@ -177,7 +174,7 @@ class DualBranchDISBlock(nn.Module):
             build_norm_layer(dim, config.norm),
         )
 
-        TransformerBlockClass = eval(config.transformer_block)
+        TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
         depth = getattr(config, 'transformer_depth', 1)
         self.context_branch = nn.Sequential(*[
             TransformerBlockClass(
@@ -201,3 +198,9 @@ class DualBranchDISBlock(nn.Module):
         gate = self.fusion_gate(concat)
         fused = self.fusion_proj(concat)
         return gate * boundary_feat + (1 - gate) * context_feat + fused * 0.1
+
+
+# Name → class registry (config.transformer_block selects by string).
+TRANSFORMER_BLOCK_REGISTRY = {
+    'BoundaryAwareTransformerBlock': BoundaryAwareTransformerBlock,
+}

@@ -43,6 +43,7 @@ class Trainer:
 
         loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0, bb_feat=bb_feat)
         loss_dict.update(loss_dict_pix)
+        # Key prefixed with '0' on purpose: sorts this aggregate first in the TensorBoard scalar list.
         loss_dict['0verall_loss_pix'] = loss_pix.item()
         loss = loss_pix + loss_cls
         if loss_out_ref is not None:

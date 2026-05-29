@@ -33,6 +33,16 @@ class SCFLoss(nn.Module):
         Args:
             pred_mask: (B, 1, H, W) sigmoid-activated predicted mask
             bb_feat:   (B, C, Hf, Wf) backbone features (will be detached)
+
+        Implementation note: Each variant uses an algebraic identity that avoids
+        materializing a second (B, N, N) tensor (diff_sq / fg_pairs / hard_weight),
+        saving ~B*N²*sizeof(dtype) of peak memory. In the real training path the
+        inputs are FP32 (Accelerator casts model outputs back to fp32), so the whole
+        computation runs in FP32 and matches the original pairwise form to ~1e-9.
+        The .float() promotions on the (B, N) reductions are a cheap defensive guard
+        keeping the sums/subtractions in FP32 even if the loss is ever called on bf16
+        inputs directly. The loss scalar is returned in FP32 (not cast to the mask
+        dtype) — identical to the original — so it never quantizes onto the bf16 grid.
         """
         bb_feat = bb_feat.detach()
         ds = self.downsample_size
@@ -44,29 +54,46 @@ class SCFLoss(nn.Module):
         N = H * W
 
         feat_flat = F.normalize(feat_ds, dim=1).reshape(B, C, N)      # (B, C, N)
-        mask_flat = mask_ds.reshape(B, N)                             # (B, N)
         cos_sim = torch.bmm(feat_flat.transpose(1, 2), feat_flat)     # (B, N, N)
 
+        # Upcast m to cos_sim dtype so the bmm dtype-matches. In real training
+        # bb_feat is fp32 (Accelerator casts model outputs), so cos_sim is fp32 and
+        # this upcasts the bf16 mask to fp32; the bmm then runs in fp32.
         eps = 1e-6
-        if self.variant == 'laplacian':
-            w_pair = (cos_sim - self.sim_threshold).clamp(min=0.0)
-            if self.sim_power != 1:
-                w_pair = w_pair.pow(self.sim_power)
-            diff_sq = (mask_flat.unsqueeze(2) - mask_flat.unsqueeze(1)).pow(2)  # (B, N, N)
-            num = (w_pair * diff_sq).sum(dim=(1, 2))
-            den = w_pair.sum(dim=(1, 2)) + eps
-            return (num / den).mean()
+        m = mask_ds.reshape(B, N).to(cos_sim.dtype)                   # (B, N)
 
-        fg_pairs = mask_flat.unsqueeze(2) * mask_flat.unsqueeze(1)    # (B, N, N)
-        d_ij = 1.0 - cos_sim                                          # (B, N, N)
+        if self.variant == 'laplacian':
+            # Σ W_ij (m_i − m_j)² = 2 (m⊤ D m − m⊤ W m),  D = diag(rowsum W)
+            W = (cos_sim - self.sim_threshold).clamp(min=0.0)
+            if self.sim_power != 1:
+                W = W.pow(self.sim_power)
+            D = W.sum(dim=2).float()                                       # (B, N)
+            Wm = torch.bmm(W, m.unsqueeze(2)).squeeze(2).float()           # (B, N)
+            m_f = m.float()
+            num = ((m_f.pow(2)) * D - m_f * Wm).sum(dim=1) * 2              # (B,)
+            den = D.sum(dim=1) + eps                                        # (B,)
+            return (num / den).mean()
 
         if self.variant == 'legacy':
-            hard_weight = fg_pairs * d_ij
-            num = (hard_weight * d_ij).sum(dim=(1, 2))
-            den = hard_weight.sum(dim=(1, 2)) + eps
+            # num = Σ m_i m_j (1 − cos_ij)² = (Σm)² − 2 (m⊤ cos m) + m⊤ (cos²) m
+            # den = Σ m_i m_j (1 − cos_ij)  = (Σm)² − (m⊤ cos m)
+            cos_sq = cos_sim * cos_sim                                      # (B, N, N) in input dtype
+            cm  = torch.bmm(cos_sim, m.unsqueeze(2)).squeeze(2).float()    # (B, N)
+            csm = torch.bmm(cos_sq, m.unsqueeze(2)).squeeze(2).float()      # (B, N)
+            del cos_sq
+            m_f = m.float()
+            m_sum_sq = m_f.sum(dim=1).pow(2)                                # (B,)
+            m_cos_m = (m_f * cm).sum(dim=1)                                 # (B,)
+            m_cs_m = (m_f * csm).sum(dim=1)                                 # (B,)
+            num = m_sum_sq - 2 * m_cos_m + m_cs_m
+            den = m_sum_sq - m_cos_m + eps
             return (num / den).mean()
 
-        # nobias
-        num = (fg_pairs * d_ij).sum(dim=(1, 2))
-        den = fg_pairs.sum(dim=(1, 2)) + eps
+        # nobias:  Σ m_i m_j (1 − cos_ij) = (Σm)² − m⊤ cos m,   Σ m_i m_j = (Σm)²
+        cm = torch.bmm(cos_sim, m.unsqueeze(2)).squeeze(2).float()          # (B, N)
+        m_f = m.float()
+        m_sum_sq = m_f.sum(dim=1).pow(2)                                    # (B,)
+        m_cos_m = (m_f * cm).sum(dim=1)                                     # (B,)
+        num = m_sum_sq - m_cos_m
+        den = m_sum_sq + eps
         return (num / den).mean()

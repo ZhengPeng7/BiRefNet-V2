@@ -47,8 +47,7 @@ def path_to_image(path, size=(1024, 1024), color_type='rgb'):
     elif color_type == 'gray':
         image = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     else:
-        print('Select the color_type to return, either to RGB or gray image.')
-        return
+        raise ValueError(f"Unsupported color_type: {color_type!r}. Expected 'rgb' or 'gray'.")
     if size:
         image = cv2.resize(image, size, interpolation=cv2.INTER_LINEAR)
     if color_type == 'rgb':
@@ -68,7 +67,7 @@ def load_single_image_pair(args_list):
 
     try:
         base = pred_path[:-4]
-        valid_extensions = ['.png', '.jpg', '.PNG', '.JPG', '.JPEG']
+        valid_extensions = ['.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG']
         pred = next((base + ext for ext in valid_extensions if os.path.exists(base + ext)), None)
 
         if pred is None:

@@ -77,7 +77,7 @@ class PixLoss(nn.Module):
     def __init__(self):
         super().__init__()
         self.lambdas_pix_last = config.lambdas_pix_last
-        self.criterions_all_preds = list(set(self.lambdas_pix_last) - {'ssim', 'scf'})
+        self.criterions_all_preds = [k for k in self.lambdas_pix_last if k not in ('ssim', 'scf')]
 
         self.criterions_last = {}
         for loss_name, weight in self.lambdas_pix_last.items():
@@ -93,7 +93,12 @@ class PixLoss(nn.Module):
                     self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
 
     def step(self, current_step, total_steps):
-        """Notify losses of training progress for dynamic scheduling (e.g., curriculum learning)."""
+        """Notify losses of training progress for dynamic scheduling (e.g., curriculum learning).
+
+        Reserved hook for future progress-aware losses (annealing / curriculum weights).
+        No current criterion implements step(), so this loop is a no-op — kept intentionally
+        so that such a loss only needs to add a step() method to plug in here.
+        """
         for criterion_name, criterion in self.criterions_last.items():
             if hasattr(criterion, 'step'):
                 criterion.step(current_step, total_steps)

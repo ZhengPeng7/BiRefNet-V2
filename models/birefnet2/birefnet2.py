@@ -6,11 +6,7 @@ from huggingface_hub import PyTorchModelHubMixin
 from configs.config import config
 from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
-from models.modules.decoder_blocks import (  # noqa: F401 - used via eval()
-    BasicDecBlk, ResBlk,
-    BasicDecBlkDualBranch, BasicDecBlkDualBranch_MultiScale, BasicDecBlkDualBranch_Full,
-)
-from models.modules.aspp import ASPP  # noqa: F401 - used via eval()
+from models.modules.decoder_blocks import DEC_BLK_REGISTRY
 from .decoder import Decoder
 from utils import get_model_complexity, get_model_speed
 
@@ -38,8 +34,8 @@ class BiRefNet2(
 
         if self.config.squeeze_block:
             squeeze_cls_name = self.config.squeeze_block.split('_x')[0]
-            squeeze_cls = eval(squeeze_cls_name)
-            squeeze_num = eval(self.config.squeeze_block.split('_x')[1])
+            squeeze_cls = DEC_BLK_REGISTRY[squeeze_cls_name]
+            squeeze_num = int(self.config.squeeze_block.split('_x')[1])
             kwargs = {'aspp': True} if squeeze_cls_name in ('BasicDecBlk', 'ResBlk') else {}
             self.squeeze_module = nn.Sequential(*[
                 squeeze_cls(channels[0], channels[0], **kwargs)
@@ -50,7 +46,7 @@ class BiRefNet2(
 
         if self.config.freeze_bb:
             for key, value in self.named_parameters():
-                if 'bb.' in key and 'refiner.' not in key:
+                if key.startswith('bb.') and 'refiner.' not in key:
                     value.requires_grad = False
 
     def forward_enc(self, x):

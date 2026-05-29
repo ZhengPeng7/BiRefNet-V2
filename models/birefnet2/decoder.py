@@ -2,16 +2,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..modules.decoder_blocks import (  # noqa: F401 - used via eval(config.dec_blk)
-    BasicDecBlk, ResBlk, BasicDecBlkDualBranch,
-    BasicDecBlkDualBranch_MultiScale, BasicDecBlkDualBranch_Full,
-)
+from ..modules.decoder_blocks import DEC_BLK_REGISTRY
 from ..modules.utils import image2patches, get_patch_channels
-from ..modules.layers import (
-    SimpleConvs,
-    BasicLatBlk,  # noqa: F401 - used via eval(config.lat_blk)
-    SemanticallyGuidedGate1, SemanticallyGuidedGateAttnEfficient,  # noqa: F401 - used via eval(config.sgg_blk)
-)
+from ..modules.layers import SimpleConvs, LAT_BLK_REGISTRY, SGG_REGISTRY
 from ..outward_ref import build_or
 from configs.config import config
 
@@ -24,7 +17,11 @@ class InwardReferenceModule(nn.Module):
         self.use_gate = use_gate
 
     def forward(self, patches_or_features, target_size, semantic_features=None):
-        inward_ref = self.ipt_blk(F.interpolate(patches_or_features, size=target_size, mode='bilinear', align_corners=True))
+        # When split=True, image2patches already outputs at target_size, so the
+        # interpolate becomes identity. Skip it when shapes already match.
+        if patches_or_features.shape[-2:] != tuple(target_size):
+            patches_or_features = F.interpolate(patches_or_features, size=target_size, mode='bilinear', align_corners=True)
+        inward_ref = self.ipt_blk(patches_or_features)
         if self.use_gate and self.gate is not None:
             assert semantic_features is not None, "semantic_features required when using gate"
             inward_ref = self.gate(semantic_features, inward_ref)
@@ -35,8 +32,8 @@ class Decoder(nn.Module):
     def __init__(self, channels):
         super().__init__()
         self.config = config
-        DecoderBlock = eval(self.config.dec_blk)
-        LateralBlock = eval(self.config.lat_blk)
+        DecoderBlock = DEC_BLK_REGISTRY[self.config.dec_blk]
+        LateralBlock = LAT_BLK_REGISTRY[self.config.lat_blk]
 
         self.bbs_without_pyramid = ['vit', 'dino']
         self.use_pyramid_neck = any(bb_without_pyramid in self.config.bb for bb_without_pyramid in self.bbs_without_pyramid)
@@ -95,8 +92,8 @@ class Decoder(nn.Module):
             ]
 
             if self.config.use_SGG:
-                SGG_cls = eval(self.config.sgg_blk)
-                SGG_stage4 = eval(getattr(self.config, 'sgg_blk_stage4', self.config.sgg_blk))
+                SGG_cls = SGG_REGISTRY[self.config.sgg_blk]
+                SGG_stage4 = SGG_REGISTRY[getattr(self.config, 'sgg_blk_stage4', self.config.sgg_blk)]
                 gates_semantic_channels = bb_neck_out_channels + [dec_blk_out_channels[3]]
                 gates = [
                     (SGG_cls if i < 4 else SGG_stage4)(

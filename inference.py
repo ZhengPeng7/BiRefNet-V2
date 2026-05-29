@@ -89,6 +89,7 @@ def main(args):
         if accelerator.is_main_process:
             print(f'Undefined model: {config.model}.')
         return
+    model = model.to(device)
     weights_lst = sorted(
         glob(os.path.join(args.ckpt_folder, '*.pth')) if args.ckpt_folder else [args.ckpt],
         key=lambda x: int(x.split('epoch_')[-1].split('.pth')[0]),
@@ -123,7 +124,6 @@ def main(args):
             state_dict = torch.load(weights, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
-            model = model.to(device)
             method = '--'.join(w.removesuffix('.pth') for w in weights.split(os.sep)[-2:])
             if data_size is not None and data_size != (1024, 1024):
                 method += f"-reso_{'x'.join(map(str, data_size))}"
@@ -139,7 +139,7 @@ if __name__ == '__main__':
     parser.add_argument('--ckpt', type=str, help='model folder')
     parser.add_argument('--ckpt_folder', default=sorted(glob(os.path.join('ckpts', '*')))[-1], type=str, help='model folder')
     parser.add_argument('--pred_root', default='e_preds', type=str, help='Output folder')
-    parser.add_argument('--resolution', default='default', type=str, help='WeixHei')
+    parser.add_argument('--resolution', default='config.size', type=str, help='WeixHei')
     parser.add_argument('--testsets',
                         default=config.testsets.replace(',', '+'),
                         type=str,

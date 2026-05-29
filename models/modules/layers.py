@@ -198,3 +198,15 @@ class BasicLatBlk(nn.Module):
 
     def forward(self, x):
         return self.conv(x)
+
+
+# Name → class registries (config selects by string; replaces eval() so IDEs can
+# resolve references and there is no arbitrary-code-execution surface).
+SGG_REGISTRY = {
+    'SemanticallyGuidedGate1': SemanticallyGuidedGate1,
+    'SemanticallyGuidedGateAttnEfficient': SemanticallyGuidedGateAttnEfficient,
+}
+
+LAT_BLK_REGISTRY = {
+    'BasicLatBlk': BasicLatBlk,
+}

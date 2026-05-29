@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from models.modules.aspp import ASPP
-from models.modules.attention import DualBranchDISBlock, BoundaryAwareTransformerBlock  # noqa: F401 - used via eval()
+from models.modules.attention import DualBranchDISBlock, TRANSFORMER_BLOCK_REGISTRY
 from models.modules.utils import build_norm_layer, build_act_layer
 from configs.config import config
 
@@ -157,7 +157,7 @@ class BasicDecBlkDualBranch_MultiScale(nn.Module):
 
         num_heads = max(1, inter_channels // 16)
         depth = getattr(config, 'transformer_depth', 1)
-        TransformerBlockClass = eval(config.transformer_block)
+        TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
         self.context_branch = nn.Sequential(*[
             TransformerBlockClass(
                 dim=inter_channels,
@@ -217,8 +217,9 @@ class BasicDecBlkDualBranch_Full(nn.Module):
         self.norm_in = build_norm_layer(inter_channels, config.norm)
         self.act_in = build_act_layer(config.act)
 
-        sobel_x = torch.FloatTensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]).view(1, 1, 3, 3)
-        sobel_y = torch.FloatTensor([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]).view(1, 1, 3, 3)
+        # Pre-expanded depthwise sobel kernels: avoid per-forward .repeat(C,...) allocation.
+        sobel_x = torch.FloatTensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]).view(1, 1, 3, 3).repeat(inter_channels, 1, 1, 1)
+        sobel_y = torch.FloatTensor([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]).view(1, 1, 3, 3).repeat(inter_channels, 1, 1, 1)
         self.register_buffer('sobel_x', sobel_x)
         self.register_buffer('sobel_y', sobel_y)
 
@@ -249,7 +250,7 @@ class BasicDecBlkDualBranch_Full(nn.Module):
 
         num_heads = max(1, inter_channels // 16)
         depth = getattr(config, 'transformer_depth', 1)
-        TransformerBlockClass = eval(config.transformer_block)
+        TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
         self.context_branch = nn.Sequential(*[
             TransformerBlockClass(
                 dim=inter_channels,
@@ -297,8 +298,8 @@ class BasicDecBlkDualBranch_Full(nn.Module):
         out = self.act_in(out)
 
         B, C, H, W = out.shape
-        edge_x = F.conv2d(out, self.sobel_x.repeat(C, 1, 1, 1), padding=1, groups=C)
-        edge_y = F.conv2d(out, self.sobel_y.repeat(C, 1, 1, 1), padding=1, groups=C)
+        edge_x = F.conv2d(out, self.sobel_x, padding=1, groups=C)
+        edge_y = F.conv2d(out, self.sobel_y, padding=1, groups=C)
         edge_feat = self.edge_proj(torch.cat([edge_x, edge_y], dim=1))
 
         ms_feats = [branch(edge_feat) for branch in self.boundary_ms]
@@ -315,3 +316,13 @@ class BasicDecBlkDualBranch_Full(nn.Module):
         out = self.conv_out(fused)
         out = self.norm_out(out)
         return out + identity
+
+
+# Name → class registry (config.dec_blk and the squeeze_block prefix select by string).
+DEC_BLK_REGISTRY = {
+    'BasicDecBlk': BasicDecBlk,
+    'ResBlk': ResBlk,
+    'BasicDecBlkDualBranch': BasicDecBlkDualBranch,
+    'BasicDecBlkDualBranch_MultiScale': BasicDecBlkDualBranch_MultiScale,
+    'BasicDecBlkDualBranch_Full': BasicDecBlkDualBranch_Full,
+}
