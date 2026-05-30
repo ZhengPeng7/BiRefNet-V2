@@ -1,6 +1,9 @@
 """GradientOR: edge / morphological-gradient aux supervision on decoder features,
-plus optional multiplicative feature injection. Reproduces the original OR
-behavior bit-for-bit when config.out_ref == 'gradient'.
+plus optional multiplicative feature injection (config.out_ref == 'gradient').
+
+Note: the supervision target is NOT bit-for-bit identical to the reference BiRefNet —
+the label is gt * sigmoid(m) (sigmoid inside the product), and im_lap/im_sob/gt_lap/gt_sob
+wrap the edge filter in tanh(abs(.)). These are intentional design choices of this variant.
 """
 import kornia
 import torch

@@ -31,15 +31,20 @@ def FB_blur_fusion_foreground_estimator_cpu_2(image, alpha, r=90):
 
 # GPU version
 def mean_blur(x, kernel_size):
-    """GPU equivalent of cv2.blur for tensors of shape (B, C, H, W)."""
+    """GPU equivalent of cv2.blur for tensors of shape (B, C, H, W).
+
+    Matches cv2.blur to fp32 precision. Even kernels anchor at floor(k/2) like
+    cv2's default anchor (pad half on the left/top, half-1 on the right/bottom),
+    and 'reflect' padding reproduces cv2's default BORDER_REFLECT_101.
+    """
     half = kernel_size // 2
     if kernel_size % 2 == 0:
-        pad_l = pad_t = half - 1
-        pad_r = pad_b = half
+        pad_l = pad_t = half
+        pad_r = pad_b = half - 1
     else:
         pad_l = pad_r = pad_t = pad_b = half
 
-    x_padded = F.pad(x, (pad_l, pad_r, pad_t, pad_b), mode='replicate')
+    x_padded = F.pad(x, (pad_l, pad_r, pad_t, pad_b), mode='reflect')
     return F.avg_pool2d(x_padded, kernel_size=(kernel_size, kernel_size), stride=1, count_include_pad=False)
 
 

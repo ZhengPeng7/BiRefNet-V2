@@ -41,6 +41,13 @@ class Config:
                     f"(DINOv3 / ViT), got bb={bb_name!r}."
                 )
 
+        if self.compile and self.dynamic_size is not None:
+            raise ValueError(
+                "compile=True is incompatible with dynamic_size != None "
+                "(varying input shapes break the torch.compile graph). "
+                "Set compile=False to use dynamic_size."
+            )
+
 
 config = Config()
 

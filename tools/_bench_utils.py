@@ -63,5 +63,4 @@ def gpu_tag() -> str:
     name = torch.cuda.get_device_name(0).lower()
     mem_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3))
     short = name.replace('nvidia ', '').replace('rtx ', '').replace(' ', '_')
-    short = short.split('_')[0] if '_' in short else short
     return f"{short}_{mem_gb}gb"

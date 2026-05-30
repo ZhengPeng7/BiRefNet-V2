@@ -19,7 +19,13 @@ class ConfigMisc:
         task_lines = [l.strip() for l in lines if f"'{base.task}')" in l]
 
         def _parse_field(field: str) -> int:
-            return int(next(l for l in task_lines if f'{field}=' in l).split(f'{field}=')[-1].split()[0])
+            line = next((l for l in task_lines if f'{field}=' in l), None)
+            if line is None:
+                raise ValueError(
+                    f"Task '{base.task}': field '{field}' not found in {run_sh_file}. "
+                    f"Add a case branch (or the missing field) for this task in scripts/train.sh."
+                )
+            return int(line.split(f'{field}=')[-1].split()[0])
 
         self.save_last = _parse_field('save_last')
         self.save_step = _parse_field('save_step')

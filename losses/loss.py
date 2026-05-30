@@ -76,7 +76,7 @@ class CompositeLoss(nn.Module):
 class PixLoss(nn.Module):
     def __init__(self):
         super().__init__()
-        self.lambdas_pix_last = config.lambdas_pix_last
+        self.lambdas_pix_last = dict(config.lambdas_pix_last)
         self.criterions_all_preds = [k for k in self.lambdas_pix_last if k not in ('ssim', 'scf')]
 
         self.criterions_last = {}

@@ -5,6 +5,7 @@ from tqdm import tqdm
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import cv2
+from PIL import Image
 import torch
 import torch.nn.functional as F
 from accelerate import Accelerator, DataLoaderConfiguration
@@ -39,12 +40,13 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
         label_paths = batch[2]
 
         with autocast_ctx, torch.no_grad():
-            scaled_preds = model(inputs)[-1].sigmoid().to(torch.float32)
+            scaled_preds = model(inputs)[-1].float().sigmoid()
 
         for idx_sample in range(scaled_preds.shape[0]):
+            w, h = Image.open(label_paths[idx_sample]).size
             res = F.interpolate(
                 scaled_preds[idx_sample].unsqueeze(0),
-                size=cv2.imread(label_paths[idx_sample], cv2.IMREAD_GRAYSCALE).shape[:2],
+                size=(h, w),
                 mode='bilinear',
                 align_corners=True
             ).cpu()

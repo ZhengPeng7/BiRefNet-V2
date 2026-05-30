@@ -138,7 +138,7 @@ def plot_3_max_res(methods, bs: int):
         if not mtr:
             continue
         # Prefer any key with bs=<bs>. Among matches pick largest value.
-        vals = [v for k, v in mtr.items() if f"_bs{bs}" in k and v is not None]
+        vals = [v for k, v in mtr.items() if k.endswith(f"_bs{bs}") and v is not None]
         if not vals:
             continue
         rows.append((name, max(vals), _style(m)))

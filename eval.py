@@ -4,6 +4,7 @@ from glob import glob
 import prettytable as pt
 
 from metrics import evaluator, sort_scores
+from utils.data import PRED_VALID_EXTENSIONS
 from configs.config import config
 
 
@@ -97,6 +98,11 @@ def do_eval(args):
                 continue
 
             print(f'\tEvaluating model: {model_name}...')
+
+            n_pred = sum(1 for p in pred_paths if any(os.path.exists(p[:-4] + e) for e in PRED_VALID_EXTENSIONS))
+            if n_pred < len(gt_paths):
+                print(f'\t[WARN] {model_name}/{data_name}: only {n_pred}/{len(gt_paths)} predictions present — '
+                      f'score is over a SUBSET and NOT comparable to full-coverage methods.')
 
             results = evaluator(
                 gt_paths=gt_paths,

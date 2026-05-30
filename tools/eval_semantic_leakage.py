@@ -18,18 +18,24 @@ Run from BiRefNet2/ as cwd so master configs/backbones resolve:
       --output_log ../logs/semantic_leakage.log \\
       --output_csv ../logs/semantic_leakage_per_image.csv
 
-Metrics per (method, testset):
-  MSL (Mean Semantic Leakage, ↓): fraction of FP pixels whose cos(feat, μ_GT)
-       falls below GT's 5% quantile. 0 = FP stays in target semantics; 1 =
-       FP all looks unrelated to target.
-  leak_FP%: same as MSL but in percent.
-  inside_FP%: FP that looks like target (fp_sim ≥ μ_sim_GT − 0.5·σ_sim_GT).
-  FPsim: mean cos(feat, μ_GT) over FP pixels.
-  rIMC: IMC(pred) − IMC(GT); how much more / less semantically consistent the
-        predicted mask is than the GT. 0 = same consistency; positive = pred
-        is more uniform (possibly under-covered); negative = pred mixed in
-        other semantics.
-  mean|FP|: mean FP pixel count per image (at feature grid, 64×64).
+Metric design (knn-max, multi-part robust). Per FP pixel: nn_sim = max cosine to
+ANY GT patch in frozen DINOv3-L space (a single mean-GT anchor underestimates GT
+self-similarity from ~0.985 to ~0.747 and mis-flags FP near a minority part).
+
+Columns per (method, testset):
+  FP_nnsim↓ : PRIMARY, threshold-free. Mean over FP of nn_sim. Lower = FP sits
+              farther from GT semantics = more leakage. Robust across GT sizes.
+  FP_p05↓   : 5% quantile of FP nn_sim (the worst-leaking FP tail).
+  absLeak↓  : mean count of FP patches with nn_sim < leak_threshold (default 0.5).
+  leak/img‱↓: absLeak normalised by grid size (per 10k grid patches).
+  FP_leak%↓ : fraction of FP that leaks (nn_sim < threshold).
+  rIMC      : IMC(pred) − IMC(GT); +ve = pred more uniform (possibly under-covered),
+              −ve = pred mixes in other semantics. 0 = same consistency.
+  mean|FP|  : mean FP patch count per image (feature grid, default 128×128).
+
+leak_threshold=0.5 was calibrated on DIS-VD (GT self-sim ~0.96+ → ~0% GT false-leak,
+~10% clearly-unrelated background flagged). The continuous FP_nnsim is the headline
+metric; thresholded counts are auxiliary because DINOv3 cosine has no clean valley.
 """
 import argparse
 import csv
@@ -88,7 +94,7 @@ def preprocess_image(path, size):
 
 
 def load_mask(path, size):
-    m = Image.open(path).convert('L').resize((size, size), Image.BILINEAR)
+    m = Image.open(path).convert('L').resize((size, size), Image.NEAREST)
     return torch.from_numpy(np.asarray(m, dtype=np.float32) / 255.0)
 
 
@@ -101,42 +107,46 @@ def extract_feature(bb, img_tensor, feat_size, device):
     if feat.shape[-1] != feat_size or feat.shape[-2] != feat_size:
         feat = F.interpolate(feat, size=(feat_size, feat_size),
                              mode='bilinear', align_corners=True)
-    return F.normalize(feat, dim=1).squeeze(0).cpu()  # (C, Hf, Wf)
+    return F.normalize(feat, dim=1).squeeze(0)  # (C, Hf, Wf) on device (knn matmul stays on GPU)
 
 
-def compute_leakage_metrics(feat_chw, gt_hw, pred_hw, tau_quantile):
-    """All inputs on CPU float tensors at feature-grid resolution."""
-    C, H, W = feat_chw.shape
-    feat = feat_chw.reshape(C, -1)  # (C, N)
+def compute_leakage_metrics(feat_chw, gt_hw, pred_hw, leak_threshold):
+    """knn-max semantic leakage. feat_chw: (C, H, W) on device, L2-normalized along C.
 
-    gt = (gt_hw.reshape(-1) > 0.5)
-    pred = (pred_hw.reshape(-1) > 0.5)
+    Per FP pixel, nn_sim = max cosine to ANY GT patch (multi-part robust — unlike a
+    single mean-GT anchor, which underestimates GT self-similarity ~0.985 -> ~0.747 and
+    mis-flags FP near a minority part). The PRIMARY metric is the threshold-free continuous
+    FP_nnsim (mean over FP; lower = more leak). leak_threshold (default 0.5, calibrated on
+    DIS-VD where GT self-sim is ~0.96+, giving ~0% GT false-leak and ~10% clearly-unrelated
+    background flagged) only drives the auxiliary integer leak COUNTS.
+    """
+    dev = feat_chw.device
+    C = feat_chw.shape[0]
+    feat = feat_chw.reshape(C, -1)                          # (C, N)
+    gt = (gt_hw.reshape(-1).to(dev) > 0.5)
+    pred = (pred_hw.reshape(-1).to(dev) > 0.5)
     fp = pred & (~gt)
     fn = gt & (~pred)
 
     if gt.sum() < 2:
         return None  # degenerate — no GT foreground
 
-    gt_feats = feat[:, gt]                                   # (C, K_gt)
-    mu_gt = F.normalize(gt_feats.mean(dim=1), dim=0)         # (C,)
+    n_grid = gt.numel()
+    gt_feats = feat[:, gt]                                  # (C, K_gt)
+    n_fp = int(fp.sum().item())
 
-    sim_all = feat.t() @ mu_gt                               # (N,)
-    sim_gt = sim_all[gt]
-    sim_fp = sim_all[fp]
-
-    tau = torch.quantile(sim_gt, tau_quantile).item()
-    gt_mean = sim_gt.mean().item()
-    gt_std = sim_gt.std().item() + 1e-8
-    inside_cut = gt_mean - 0.5 * gt_std
-
-    if sim_fp.numel() > 0:
-        leak = (sim_fp < tau).float().mean().item()
-        inside = (sim_fp >= inside_cut).float().mean().item()
-        fp_sim = sim_fp.mean().item()
+    if n_fp > 0:
+        nn_sim = (feat[:, fp].t() @ gt_feats).max(dim=1).values  # (n_fp,) per-FP nearest-GT cos
+        fp_nnsim = nn_sim.mean().item()                          # continuous core (lower = leak)
+        fp_nnsim_p05 = torch.quantile(nn_sim.float(), 0.05).item()  # worst-FP tail
+        abs_leak = int((nn_sim < leak_threshold).sum().item())
+        fp_leak_ratio = abs_leak / n_fp
     else:
-        leak = 0.0
-        inside = 0.0
-        fp_sim = float('nan')
+        fp_nnsim = float('nan')
+        fp_nnsim_p05 = float('nan')
+        abs_leak = 0
+        fp_leak_ratio = 0.0
+    leak_per_img_permil = abs_leak / n_grid * 1e4
 
     def _imc(bool_mask):
         if bool_mask.sum() < 2:
@@ -150,16 +160,17 @@ def compute_leakage_metrics(feat_chw, gt_hw, pred_hw, tau_quantile):
     rimc = (imc_pred - imc_gt) if not (np.isnan(imc_pred) or np.isnan(imc_gt)) else float('nan')
 
     return {
-        'leak_fp_ratio': leak,
-        'inside_fp_ratio': inside,
-        'fp_mean_sim': fp_sim,
-        'fp_count': int(fp.sum().item()),
+        'fp_nnsim': fp_nnsim,
+        'fp_nnsim_p05': fp_nnsim_p05,
+        'abs_leak': abs_leak,
+        'leak_per_img_permil': leak_per_img_permil,
+        'fp_leak_ratio': fp_leak_ratio,
+        'fp_count': n_fp,
         'gt_count': int(gt.sum().item()),
         'pred_count': int(pred.sum().item()),
         'imc_pred': imc_pred,
         'imc_gt': imc_gt,
         'rimc': rimc,
-        'tau': tau,
         'fn_count': int(fn.sum().item()),
     }
 
@@ -208,9 +219,12 @@ def main():
     ap.add_argument('--bb_name', default=None,
                     help='backbone name; defaults to config.bb (what training used)')
     ap.add_argument('--image_size', type=int, default=1024)
-    ap.add_argument('--feature_size', type=int, default=64,
-                    help='grid size for mask-feature alignment (DINOv3-L at 1024 → 64)')
-    ap.add_argument('--tau_quantile', type=float, default=0.05)
+    ap.add_argument('--feature_size', type=int, default=128,
+                    help='grid for mask-feature alignment; DINOv3-L native is 64 @1024, '
+                         'interpolated up to 128 so thin/multi-part objects keep enough patches')
+    ap.add_argument('--leak_threshold', type=float, default=0.5,
+                    help='nn_sim below this counts an FP patch as leaked (calibrated on DIS-VD; '
+                         'only drives the auxiliary counts — FP_nnsim is threshold-free)')
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--output_log', default='../logs/semantic_leakage.log')
     ap.add_argument('--output_csv', default='../logs/semantic_leakage_per_image.csv')
@@ -226,7 +240,7 @@ def main():
     print(f'Backbone    : {bb_name}  (feature index {_FEAT_IDX})')
     print(f'Image size  : {args.image_size}x{args.image_size}')
     print(f'Feature size: {args.feature_size}x{args.feature_size}')
-    print(f'tau_quantile: {args.tau_quantile}')
+    print(f'leak_threshold: {args.leak_threshold}')
 
     methods = discover_methods(args.cells, args.testsets, args.epoch) if args.cells else []
 
@@ -296,7 +310,7 @@ def main():
                 pred_t = load_mask(pred_path, args.feature_size)
 
                 m = compute_leakage_metrics(feat, gt_t, pred_t,
-                                            tau_quantile=args.tau_quantile)
+                                            leak_threshold=args.leak_threshold)
                 if m is None:
                     continue
                 results[(method, testset)].append(m)
@@ -308,26 +322,30 @@ def main():
                 print(f'  [{testset}] {img_idx+1}/{n_img}')
 
     # -------- aggregate + report ----------------------------------
-    field_names = ['Method', 'Testset', '#Img', 'MSL↓', 'leak_FP%↓',
-                   'inside_FP%', 'FPsim', 'rIMC', 'mean|FP|↓']
+    field_names = ['Method', 'Testset', '#Img', 'FP_nnsim↓', 'FP_p05↓',
+                   'absLeak↓', 'leak/img‱↓', 'FP_leak%↓', 'rIMC', 'mean|FP|']
     tb = pt.PrettyTable()
     tb.vertical_char = '&'
     tb.field_names = field_names
     tb.min_width['Method'] = max(len(m) for m, _ in methods) + 2
 
+    def _nanmean(ms, key):
+        vals = [m[key] for m in ms if not (isinstance(m[key], float) and np.isnan(m[key]))]
+        return float(np.mean(vals)) if vals else float('nan')
+
     for (method, testset) in sorted(results.keys()):
         ms = results[(method, testset)]
         n = len(ms)
-        msl = float(np.mean([m['leak_fp_ratio'] for m in ms]))
-        inside = float(np.mean([m['inside_fp_ratio'] for m in ms])) * 100
-        fp_sim_vals = [m['fp_mean_sim'] for m in ms if not np.isnan(m['fp_mean_sim'])]
-        fp_sim = float(np.mean(fp_sim_vals)) if fp_sim_vals else float('nan')
-        rimc_vals = [m['rimc'] for m in ms if not np.isnan(m['rimc'])]
-        rimc = float(np.mean(rimc_vals)) if rimc_vals else float('nan')
-        mean_fp = float(np.mean([m['fp_count'] for m in ms]))
-        tb.add_row([method, testset, n, f'{msl:.4f}',
-                    f'{msl*100:.1f}%', f'{inside:.1f}%',
-                    f'{fp_sim:.3f}', f'{rimc:+.4f}', f'{mean_fp:.0f}'])
+        fp_nnsim = _nanmean(ms, 'fp_nnsim')
+        fp_p05 = _nanmean(ms, 'fp_nnsim_p05')
+        abs_leak = _nanmean(ms, 'abs_leak')
+        leak_img = _nanmean(ms, 'leak_per_img_permil')
+        fp_leak = _nanmean(ms, 'fp_leak_ratio') * 100
+        rimc = _nanmean(ms, 'rimc')
+        mean_fp = _nanmean(ms, 'fp_count')
+        tb.add_row([method, testset, n, f'{fp_nnsim:.3f}', f'{fp_p05:.3f}',
+                    f'{abs_leak:.1f}', f'{leak_img:.1f}', f'{fp_leak:.1f}%',
+                    f'{rimc:+.4f}', f'{mean_fp:.0f}'])
 
     out_log = args.output_log
     os.makedirs(os.path.dirname(out_log) or '.', exist_ok=True)
@@ -353,7 +371,7 @@ def main():
                 grouped[(r['method'], r['testset'])].append(r)
             worst_rows = []
             for key, rows in grouped.items():
-                rows.sort(key=lambda r: -r['leak_fp_ratio'])
+                rows.sort(key=lambda r: -r['fp_leak_ratio'])
                 worst_rows.extend(rows[:args.top_worst])
             if worst_rows:
                 with open(worst_csv, 'w', newline='') as f:

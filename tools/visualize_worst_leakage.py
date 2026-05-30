@@ -102,11 +102,9 @@ def main():
     ap.add_argument('--gt_root', required=True,
                     help='dataset root containing <testset>/{im,gt}/')
     ap.add_argument('--output_dir', required=True)
-    ap.add_argument('--rank_by', default='leak_per_gt_knn',
-                    choices=['leak_per_gt_knn', 'leak_fp_ratio_knn',
-                             'leak_per_gt', 'leak_fp_ratio',
-                             'leak_pixels_knn', 'leak_pixels'],
-                    help='which indicator to sort worst-cases by')
+    ap.add_argument('--rank_by', default='fp_leak_ratio',
+                    choices=['fp_leak_ratio', 'leak_per_img_permil', 'abs_leak'],
+                    help='which indicator (CSV column from eval_semantic_leakage.py) to sort worst-cases by (higher = worse)')
     ap.add_argument('--top_n', type=int, default=10)
     ap.add_argument('--min_fp_count', type=int, default=5,
                     help='exclude tiny-FP images (their leak ratios are noisy)')

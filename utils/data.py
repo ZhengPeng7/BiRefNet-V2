@@ -48,6 +48,8 @@ def path_to_image(path, size=(1024, 1024), color_type='rgb'):
         image = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     else:
         raise ValueError(f"Unsupported color_type: {color_type!r}. Expected 'rgb' or 'gray'.")
+    if image is None:
+        raise FileNotFoundError(f"cv2.imread failed (missing/corrupt/undecodable): {path!r}")
     if size:
         image = cv2.resize(image, size, interpolation=cv2.INTER_LINEAR)
     if color_type == 'rgb':
@@ -62,13 +64,15 @@ def save_tensor_img(tensor_im, path):
     ToPILImage()(tensor_im.squeeze(0)).save(path)
 
 
+PRED_VALID_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG']
+
+
 def load_single_image_pair(args_list):
     gt_path, pred_path, idx = args_list
 
     try:
         base = pred_path[:-4]
-        valid_extensions = ['.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG']
-        pred = next((base + ext for ext in valid_extensions if os.path.exists(base + ext)), None)
+        pred = next((base + ext for ext in PRED_VALID_EXTENSIONS if os.path.exists(base + ext)), None)
 
         if pred is None:
             print(f'Not exists: {base}.png')

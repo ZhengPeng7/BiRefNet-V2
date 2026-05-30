@@ -22,7 +22,7 @@ if pytorch_version_tuple >= (2, 5, 0):
 def main():
     parser = argparse.ArgumentParser(description='')
     parser.add_argument('--finetune', default=None, type=str, help='Path to pretrained weights for finetuning.')
-    parser.add_argument('--epochs', default=120, type=int, help='The number of training epochs.')
+    parser.add_argument('--epochs', required=True, type=int, help='The number of training epochs (passed by scripts/train.sh per task).')
     parser.add_argument('--ckpt_dir', default='ckpts/tmp', help='The folder to save ckpts and logs.')
     args = parser.parse_args()
     args.warmup_epochs = max(5, int(args.epochs * 0.05))
@@ -69,12 +69,14 @@ def main():
     for epoch in range(config.epoch_st, args.epochs+1):
         trainer.train_epoch(epoch)
         if epoch >= args.epochs - config.save_last and epoch % config.save_step == 0:
-            state_dict = trainer.model.state_dict()
-            dtype_map = {'bf16': torch.bfloat16, 'fp16': torch.float16}
-            save_dtype = dtype_map.get(config.mixed_precision)
-            if save_dtype is not None:
-                state_dict = {k: v.to(save_dtype) if v.is_floating_point() else v for k, v in state_dict.items()}
-            torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
+            accelerator.wait_for_everyone()
+            if accelerator.is_main_process:
+                state_dict = trainer.model.state_dict()
+                dtype_map = {'bf16': torch.bfloat16, 'fp16': torch.float16}
+                save_dtype = dtype_map.get(config.mixed_precision)
+                if save_dtype is not None:
+                    state_dict = {k: v.to(save_dtype) if v.is_floating_point() else v for k, v in state_dict.items()}
+                torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
         if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
             trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)
             args.logger.info(f'Refined training activated at epoch {epoch}. Loss weights: {trainer.pix_loss.lambdas_pix_last}')

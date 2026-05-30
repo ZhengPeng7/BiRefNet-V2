@@ -177,12 +177,14 @@ def write_result_log(out_path, overwrite, selected, per_ts_rows,
             f.write(content)
 
 
-def prune_checkpoints(keep_mids, ranked_mids, pred_root, ckpt_root, dry_run):
+def prune_checkpoints(keep_mids, ranked_mids, pred_root, ckpt_root, dry_run, protect_mids=frozenset()):
     """Delete ckpt files and e_preds dirs of ranked method_ids outside keep_mids.
-    Unmappable method_ids are skipped entirely (kept for safety)."""
-    # ckpt files referenced by any kept method (multi-resolution share guard).
+    Unmappable method_ids are skipped entirely (kept for safety).
+    protect_mids: extra (e.g. partial-coverage) method_ids whose ckpts must NOT be
+    deleted even though they are not ranked — guards resolution-shared ckpt files."""
+    # ckpt files referenced by any kept OR protected method (multi-resolution share guard).
     keep_ckpts = set()
-    for mid in keep_mids:
+    for mid in set(keep_mids) | set(protect_mids):
         _, ckpt = method_id_to_paths(mid, pred_root, ckpt_root)
         if ckpt is not None:
             keep_ckpts.add(ckpt)
@@ -345,7 +347,7 @@ def main():
         print("Pruning disabled (--no_prune).")
     else:
         prune_checkpoints(keep_mids, ranked_mids, args.pred_root,
-                          args.ckpt_root, args.dry_run)
+                          args.ckpt_root, args.dry_run, protect_mids=skipped_partial)
 
 
 if __name__ == '__main__':

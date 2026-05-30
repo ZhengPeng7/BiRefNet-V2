@@ -76,6 +76,8 @@ def process_with_measures(args_list):
 
 def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10):
     if num_workers:
+        if not image_data:
+            return measures
         # Respect the caller's num_workers; only clip to the available item count.
         num_workers = min(num_workers, len(image_data))
         args_list = [(data, metrics) for data in image_data]

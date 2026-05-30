@@ -87,7 +87,7 @@ class Attention(nn.Module):
         if self.sdpa_enabled:
             x = F.scaled_dot_product_attention(
                 q, k, v,
-                attn_mask=None, dropout_p=self.attn_drop_prob, is_causal=False
+                attn_mask=None, dropout_p=self.attn_drop_prob if self.training else 0.0, is_causal=False
             ).transpose(1, 2).reshape(B, N, C)
         else:
             attn = (q @ k.transpose(-2, -1)) * self.scale
