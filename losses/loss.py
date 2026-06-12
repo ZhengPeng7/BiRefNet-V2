@@ -4,7 +4,6 @@ import torch.nn.functional as F
 
 from losses.iou import IoULoss
 from losses.ssim import SSIMLoss
-from losses.cls import ClsLoss
 from losses.scf import SCFLoss
 from utils.data import compute_dt_chebyshev_px
 
@@ -46,7 +45,10 @@ loss_name_to_class = {
     'iou': IoULoss,
     'ssim': SSIMLoss,
     'mae': nn.L1Loss,
-    'cls': ClsLoss,
+    # NOTE: ClsLoss is intentionally NOT registered — its forward(preds_list, class_gt)
+    # signature is incompatible with both registry consumers (PixLoss / CompositeLoss
+    # call kernel(pred, target) per scaled_pred) and would crash on the first batch.
+    # trainer.py instantiates ClsLoss directly.
 }
 
 

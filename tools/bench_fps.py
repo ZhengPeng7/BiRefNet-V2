@@ -1,6 +1,9 @@
 """Measure inference FPS at multiple resolutions and write to benchmark_data.json.
 
 Uses BF16 mixed precision + eval mode + torch.no_grad. Skips OOM resolutions.
+Each swept resolution re-pins config.size/ir_size/or_size (see
+_bench_utils.set_config_resolution) — otherwise forward resizes every input back
+to the config default and all resolutions silently measure the same compute.
 
 Usage:
     conda activate cv
@@ -52,6 +55,7 @@ def main():
 
     fps_results: dict[str, float | None] = {}
     for res in args.resolutions:
+        bu.set_config_resolution(res)
         torch.cuda.reset_peak_memory_stats()
         fps = measure_fps(model, res, args.runs, args.warmup)
         peak_mb = torch.cuda.max_memory_allocated() / (1024**2)

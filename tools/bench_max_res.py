@@ -2,6 +2,8 @@
 
 For each resolution, tries forward + backward with a synthetic BCE loss.
 Captures OOM and records the largest passing resolution.
+Each swept resolution re-pins config.size/ir_size/or_size (see
+_bench_utils.set_config_resolution) so the tested resolution is real.
 
 Usage:
     conda activate cv
@@ -50,9 +52,10 @@ def try_train_step(model, bs: int, resolution: int) -> tuple[bool, float]:
     except torch.cuda.OutOfMemoryError:
         return False, -1.0
     finally:
-        for v in ('x', 'gts', 'out', 'scaled_preds', 'loss'):
-            if v in locals():
-                del locals()[v]
+        # `del locals()[name]` is a no-op in CPython — rebind explicitly so the big
+        # tensors (incl. grad_tensors, which holds refs into `out`) are actually
+        # released before cache cleanup.
+        x = gts = out = grad_tensors = loss = None  # noqa: F841
         model.zero_grad(set_to_none=True)
         gc.collect()
         torch.cuda.empty_cache()
@@ -77,6 +80,7 @@ def main():
 
     max_ok = None
     for res in args.resolutions:
+        bu.set_config_resolution(res)
         ok, peak = try_train_step(model, args.bs, res)
         if ok:
             print(f"  bs={args.bs} {res}x{res}: OK (peak {peak:.0f} MB)")

@@ -2,9 +2,9 @@
 """Visualize worst-leakage cases identified by `eval_semantic_leakage.py`.
 
 Reads the per-image CSV produced by the leakage evaluator and, for each
-(method, testset) pair, picks the top-N images with highest `leak_per_gt_knn`
-(or any indicator via --rank_by). For each picked image, writes a composite
-PNG with 4 panels:
+(method, testset) pair, picks the top-N images with highest `fp_leak_ratio`
+(or another count-based indicator via --rank_by). For each picked image,
+writes a composite PNG with 4 panels:
     [original image | GT | pred | FP/FN overlay on image]
 
 Output filenames embed (rank, indicator, image_stem) so worst cases can be

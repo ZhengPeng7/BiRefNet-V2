@@ -22,7 +22,7 @@ _GT_TYPES = {'gt_mpl', 'gt_lap', 'gt_sob'}
 
 def _generate_gt_gdt(gts, kernel_size=5):
     """Morphological gradient (dilation - erosion).
-    kernel_size: 3 for 256px, 5 for 512px, 7 for 1024px.
+    kernel_size is fixed to 5 at all call sites (or_size=1024 default).
     """
     gts = (gts.float() > 0.5).float()
     pad = kernel_size // 2

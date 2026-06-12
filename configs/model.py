@@ -80,7 +80,7 @@ class ConfigModel:
             'swin_v1_l', 'swin_v1_b',                       # 237.8M, 111.3M,
             'swin_v1_s', 'swin_v1_t',                       # 66.3M, 45.0M,
 
-            'dino_v3_7b', 'dino_v3_h_plus', 'dino_v3_l',    # 369.8M+6717.0M, 68.6M+840.5M, 54M+303M,
+            'dino_v3_7b', 'dino_v3_h_plus', 'dino_v3_l',    # 369.8M+6717.0M, 68.6M+840.5M, 9.6M+303.1M,
             'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',     # 41.5M+85.6M, 26.8M+28.7M, 26.8M+21.6M,
         ][13]
         self.freeze_bb = 'dino_v3' in self.bb

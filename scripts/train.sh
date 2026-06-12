@@ -27,5 +27,7 @@ CUDA_VISIBLE_DEVICES=${devices} \
     --ckpt_dir ckpts/${method} \
     --epochs ${epochs} \
     --finetune ${finetune_weights}
+train_status=$?
 
 echo Training finished at $(date)
+exit ${train_status}

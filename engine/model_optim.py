@@ -119,8 +119,8 @@ def build_lr_scheduler(optimizer, phases, total_epochs, warmup_epochs, steps_per
         elif steps_spec == 'rest':
             final_entries.append((sched_type, kwargs, 'rest'))
         else:
+            # fixed-duration phases: their steps are already counted in fixed_steps (Pass 1)
             final_entries.append((sched_type, kwargs, steps_spec))
-            dynamic_allocated  # already counted in fixed_steps
 
     # Assign remaining steps to 'rest' phases (should be exactly one, the last)
     rest_steps = total_steps - fixed_steps - dynamic_allocated

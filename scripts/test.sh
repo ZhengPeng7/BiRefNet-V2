@@ -8,4 +8,9 @@ resolutions=${3:-"config.size"}
 ckpt_folder=${4:-$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")}
 
 bash scripts/infer.sh "${devices}" "${pred_root}" "${resolutions}" "${ckpt_folder}"
+st=$?
+if [ ${st} -ne 0 ]; then
+    echo "[test.sh] inference failed (exit ${st}); skipping eval to avoid scoring stale/partial predictions." >&2
+    exit ${st}
+fi
 bash scripts/eval.sh "${pred_root}" "${ckpt_folder}"

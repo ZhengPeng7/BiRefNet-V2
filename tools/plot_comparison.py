@@ -1,6 +1,6 @@
 """Generate 4 comparison plots from tools/data/benchmark_data.json.
 
-Plots (each saved as PNG/PDF/SVG to tools/vis_res/):
+Plots (each saved as PNG, >=300 DPI, to tools/vis_res/):
   1. comp_1_perf_params  — maxFm vs trainable params (log x)
   2. comp_2_perf_fps     — maxFm vs FPS @ 1024²
   3. comp_3_max_res      — bar chart: max trainable resolution
@@ -38,7 +38,7 @@ plt.rcParams.update({
     'legend.fontsize': 10,
     'legend.frameon': False,
     'savefig.bbox': 'tight',
-    'savefig.dpi': 200,
+    'savefig.dpi': 300,  # delivery convention: PNG only, >=300 DPI
 })
 
 
@@ -58,11 +58,12 @@ def _annotate(ax, x, y, label, style, dx=8, dy=8):
     )
 
 
-def _save(fig, stem: str):
+def _save(fig, stem: str, formats=('png',)):
+    # PNG-only by default per the figure delivery convention (PDF/SVG on request).
     VIS_DIR.mkdir(parents=True, exist_ok=True)
-    for ext in ('png', 'pdf', 'svg'):
+    for ext in formats:
         fig.savefig(VIS_DIR / f"{stem}.{ext}")
-    print(f"  saved → {VIS_DIR}/{stem}.{{png,pdf,svg}}")
+    print(f"  saved → {VIS_DIR}/{stem}.{{{','.join(formats)}}}")
 
 
 def _scatter_plot(methods, x_getter, y_getter, x_label, y_label, title, stem, log_x=False):

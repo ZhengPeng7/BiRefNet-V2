@@ -12,6 +12,7 @@ ckpt_folder=${4:-$(python3 -c "from glob import glob; import os; print(sorted(gl
 nproc_per_node=$(($(echo ${devices} | grep -o "," | wc -l) + 1))
 
 # resolutions="1024x1024 None"
+infer_status=0
 for resolution in ${resolutions}; do
     echo "Inferencing in resolution: ${resolution} (DDP across ${nproc_per_node} GPU(s): ${devices})"
     CUDA_VISIBLE_DEVICES=${devices} \
@@ -20,6 +21,9 @@ for resolution in ${resolutions}; do
         --pred_root ${pred_root} \
         --resolution ${resolution} \
         --ckpt_folder ${ckpt_folder}
+    st=$?
+    [ ${st} -ne 0 ] && infer_status=${st}
 done
 
 echo Inference finished at $(date)
+exit ${infer_status}

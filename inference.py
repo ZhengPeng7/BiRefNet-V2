@@ -43,7 +43,12 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
             scaled_preds = model(inputs)[-1].float().sigmoid()
 
         for idx_sample in range(scaled_preds.shape[0]):
-            w, h = Image.open(label_paths[idx_sample]).size
+            with Image.open(label_paths[idx_sample]) as gt_im:
+                w, h = gt_im.size
+                # PIL header size is raw; cv2 (rest of the pipeline) applies EXIF
+                # orientation. Swap for the 4 rotated orientations to match.
+                if gt_im.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+                    w, h = h, w
             res = F.interpolate(
                 scaled_preds[idx_sample].unsqueeze(0),
                 size=(h, w),
@@ -127,7 +132,9 @@ def main(args):
             state_dict = check_state_dict(state_dict)
             model.load_state_dict(state_dict)
             method = '--'.join(w.removesuffix('.pth') for w in weights.split(os.sep)[-2:])
-            if data_size is not None and data_size != (1024, 1024):
+            # Suffix marks NON-default resolution; default is config.max_size (task-dependent,
+            # e.g. (2560, 1440) for General-2K), not a hardcoded (1024, 1024).
+            if data_size is not None and data_size != config.max_size:
                 method += f"-reso_{'x'.join(map(str, data_size))}"
             inference(
                 model, data_loader_test=data_loader_test, pred_root=args.pred_root,
@@ -138,8 +145,9 @@ def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='')
-    parser.add_argument('--ckpt', type=str, help='model folder')
-    parser.add_argument('--ckpt_folder', default=sorted(glob(os.path.join('ckpts', '*')))[-1], type=str, help='model folder')
+    parser.add_argument('--ckpt', type=str, help='single .pth (used only when --ckpt_folder resolves empty)')
+    parser.add_argument('--ckpt_folder', default=None, type=str,
+                        help="model folder; default: latest ckpts/* (resolved lazily); pass '' to force --ckpt mode")
     parser.add_argument('--pred_root', default='e_preds', type=str, help='Output folder')
     parser.add_argument('--resolution', default='config.size', type=str, help='WeixHei')
     parser.add_argument('--testsets',
@@ -148,6 +156,14 @@ if __name__ == '__main__':
                         help="Test all sets: DIS5K -> 'DIS-VD+DIS-TE1+DIS-TE2+DIS-TE3+DIS-TE4'")
 
     args = parser.parse_args()
+    if args.ckpt_folder is None:
+        # Lazy default (the old eager glob default crashed with IndexError whenever
+        # ckpts/ was absent, even for --ckpt runs): latest ckpts/* folder if present,
+        # else '' = --ckpt mode. Explicit --ckpt_folder (incl. '') is respected as before.
+        folders = sorted(glob(os.path.join('ckpts', '*')))
+        args.ckpt_folder = folders[-1] if folders else ''
+    if not args.ckpt_folder and not args.ckpt:
+        parser.error('no checkpoint: ckpts/ is empty/absent and neither --ckpt_folder nor --ckpt was given')
 
     if config.precisionHigh:
         torch.set_float32_matmul_precision('high')

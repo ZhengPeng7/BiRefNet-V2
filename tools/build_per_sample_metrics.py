@@ -46,9 +46,13 @@ import numpy as np
 from tqdm import tqdm
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(_REPO_ROOT, 'BiRefNet2'))
+# Import from THIS tree (tools/..), not a hardcoded 'BiRefNet2' sibling — the old
+# bootstrap silently imported the master tree's metrics inside experiment copies.
+_PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PKG_ROOT)
 from metrics import (FMeasure, SMeasure, MAEMeasure, MSEMeasure, EMeasure,
                      WeightedFMeasure, HCEMeasure, _load_skeleton)
+from utils.data import PRED_VALID_EXTENSIONS
 
 # All metric names this tool can produce.
 VALID_METRICS = {'maxFm', 'meanFm', 'adpFm', 'wFm', 'Sm', 'MAE', 'MSE',
@@ -210,11 +214,24 @@ def process_method_testset(args, method, testset):
 
     gt_dir = os.path.join(args.gt_root, args.task, testset, 'gt')
     valid = []
+    n_missing_gt = n_missing_pred = 0
     for stem in stems:
         gt_path = os.path.join(gt_dir, stem + '.png')
-        pred_path = os.path.join(method_dir, testset, stem + '.png')
-        if os.path.exists(gt_path):
-            valid.append((stem, gt_path, pred_path))
+        if not os.path.exists(gt_path):
+            n_missing_gt += 1
+            continue
+        # Resolve the actual prediction file (stems may come from .jpg/.jpeg too;
+        # the old hardcoded '.png' silently dropped non-png predictions).
+        pred_base = os.path.join(method_dir, testset, stem)
+        pred_path = next((pred_base + ext for ext in PRED_VALID_EXTENSIONS
+                          if os.path.exists(pred_base + ext)), None)
+        if pred_path is None:
+            n_missing_pred += 1
+            continue
+        valid.append((stem, gt_path, pred_path))
+    if n_missing_gt or n_missing_pred:
+        print(f'  [{method} | {testset}] [WARN] skipped {n_missing_gt} stem(s) without GT and '
+              f'{n_missing_pred} without a readable prediction path — CSV/means cover a SUBSET.')
     if not valid:
         print(f'  [{method} | {testset}] no GT-paired samples, skipping.')
         return
@@ -228,13 +245,19 @@ def process_method_testset(args, method, testset):
         stem, gt_path, pred_path = item
         return stem, _compute_one_image(gt_path, pred_path, args.metrics)
 
+    n_unreadable = 0
     with ThreadPoolExecutor(max_workers=args.num_workers) as ex:
         futs = [ex.submit(_job, it) for it in valid]
         for fut in tqdm(as_completed(futs), total=len(futs), dynamic_ncols=True,
                         desc=f'{method}/{testset}'):
             stem, res = fut.result()
-            if res is not None:
+            if res is None:
+                n_unreadable += 1
+            else:
                 per_image[stem] = res
+    if n_unreadable:
+        print(f'  [{method} | {testset}] [WARN] {n_unreadable} sample(s) failed to load and were '
+              f'skipped — CSV/means cover a SUBSET.')
 
     # ---- Pass 2: reduce max-* metrics at the dataset-global optimal threshold ----
     # t* = argmax of the averaged curve over all images of THIS (method, testset).

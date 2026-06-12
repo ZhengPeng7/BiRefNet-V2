@@ -75,7 +75,9 @@ def do_eval(args):
     }
     for data_name in args.data_lst.split('+'):
         print('#' * 20, data_name, '#' * 20)
-        if not glob(os.path.join(args.pred_root, args.model_lst[0], data_name)):
+        # Skip the testset only if NO method has predictions for it (checking just
+        # model_lst[0] silently skipped every other method on heterogeneous e_preds).
+        if not any(glob(os.path.join(args.pred_root, m, data_name)) for m in args.model_lst):
             print(f'Skip dataset {data_name}.')
             continue
         gt_paths = sorted(glob(os.path.join(args.gt_root, data_name, 'gt', '*')))
@@ -97,6 +99,11 @@ def do_eval(args):
                 print(f'\tSkipping model (already evaluated): {model_name}')
                 continue
 
+            # Per-model skip: this method has no prediction dir for this testset at all.
+            if not glob(os.path.join(args.pred_root, model_name, data_name)):
+                print(f'\tSkipping model (no {data_name} predictions): {model_name}')
+                continue
+
             print(f'\tEvaluating model: {model_name}...')
 
             n_pred = sum(1 for p in pred_paths if any(os.path.exists(p[:-4] + e) for e in PRED_VALID_EXTENSIONS))
@@ -113,7 +120,7 @@ def do_eval(args):
             )
             scores = sort_scores(config.task, results)
             def _fmt_score(s):
-                if s > 1:
+                if s >= 1:  # >= so a perfect 1.0 renders as '1.0 ', not '.000'
                     return format(s, '<4')
                 if s < 0.01 and s >= 0:
                     return '.' + format(s, '.5f').split('.')[-1]

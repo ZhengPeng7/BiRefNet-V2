@@ -36,24 +36,27 @@ plt.rcParams['legend.frameon'] = False
 TE_SUBSETS = ['DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']
 DERIVED = 'DIS-TEs'
 
+# FPS: bf16 autocast, bs1, no torch.compile, RTX A4500 (re-measured 2026-06-11
+# to match the codebase default precision; previous values were pure-fp32
+# forward on the same GPU — ~5x lower at 1024). maxFm values unchanged.
 A_DATA = [
     # (label, backbone_size, ir_size, fps, {testset: maxFm})
-    ('A0', 1024, 1024, 0.92, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
-    ('A1',  768, 1024, 1.21, {'DIS-VD': .9155, 'DIS-TE1': .9000, 'DIS-TE2': .9310, 'DIS-TE3': .9370, 'DIS-TE4': .9305}),
-    ('A2',  512, 1024, 1.44, {'DIS-VD': .9123, 'DIS-TE1': .8920, 'DIS-TE2': .9253, 'DIS-TE3': .9310, 'DIS-TE4': .9247}),
-    ('A3',  384, 1024, 1.53, {'DIS-VD': .9100, 'DIS-TE1': .8900, 'DIS-TE2': .9253, 'DIS-TE3': .9287, 'DIS-TE4': .9207}),
+    ('A0', 1024, 1024, 4.53, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
+    ('A1',  768, 1024, 5.81, {'DIS-VD': .9155, 'DIS-TE1': .9000, 'DIS-TE2': .9310, 'DIS-TE3': .9370, 'DIS-TE4': .9305}),
+    ('A2',  512, 1024, 7.08, {'DIS-VD': .9123, 'DIS-TE1': .8920, 'DIS-TE2': .9253, 'DIS-TE3': .9310, 'DIS-TE4': .9247}),
+    ('A3',  384, 1024, 7.43, {'DIS-VD': .9100, 'DIS-TE1': .8900, 'DIS-TE2': .9253, 'DIS-TE3': .9287, 'DIS-TE4': .9207}),
 ]
 B_DATA = [
-    ('B0', 1024,    0,  0.94, {'DIS-VD': .9110, 'DIS-TE1': .8930, 'DIS-TE2': .9297, 'DIS-TE3': .9287, 'DIS-TE4': .9083}),
-    ('B1',  768,    0,  2.54, {'DIS-VD': .8950, 'DIS-TE1': .8840, 'DIS-TE2': .9190, 'DIS-TE3': .9200, 'DIS-TE4': .8933}),
-    ('B2',  512,    0,  7.95, {'DIS-VD': .8730, 'DIS-TE1': .8687, 'DIS-TE2': .9007, 'DIS-TE3': .9000, 'DIS-TE4': .8640}),
-    ('B3',  384,    0, 15.97, {'DIS-VD': .8537, 'DIS-TE1': .8470, 'DIS-TE2': .8797, 'DIS-TE3': .8783, 'DIS-TE4': .8357}),
+    ('B0', 1024,    0,  6.02, {'DIS-VD': .9110, 'DIS-TE1': .8930, 'DIS-TE2': .9297, 'DIS-TE3': .9287, 'DIS-TE4': .9083}),
+    ('B1',  768,    0, 12.23, {'DIS-VD': .8950, 'DIS-TE1': .8840, 'DIS-TE2': .9190, 'DIS-TE3': .9200, 'DIS-TE4': .8933}),
+    ('B2',  512,    0, 26.06, {'DIS-VD': .8730, 'DIS-TE1': .8687, 'DIS-TE2': .9007, 'DIS-TE3': .9000, 'DIS-TE4': .8640}),
+    ('B3',  384,    0, 30.75, {'DIS-VD': .8537, 'DIS-TE1': .8470, 'DIS-TE2': .8797, 'DIS-TE3': .8783, 'DIS-TE4': .8357}),
 ]
 C_DATA = [
-    ('C0', 1024, 1024,  0.92, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
-    ('C1',  768,  768,  2.34, {'DIS-VD': .9177, 'DIS-TE1': .8963, 'DIS-TE2': .9267, 'DIS-TE3': .9360, 'DIS-TE4': .9250}),
-    ('C2',  512,  512,  7.07, {'DIS-VD': .9030, 'DIS-TE1': .8840, 'DIS-TE2': .9170, 'DIS-TE3': .9243, 'DIS-TE4': .9080}),
-    ('C3',  384,  384, 14.07, {'DIS-VD': .8903, 'DIS-TE1': .8693, 'DIS-TE2': .9073, 'DIS-TE3': .9117, 'DIS-TE4': .8927}),
+    ('C0', 1024, 1024,  4.53, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
+    ('C1',  768,  768,  8.91, {'DIS-VD': .9177, 'DIS-TE1': .8963, 'DIS-TE2': .9267, 'DIS-TE3': .9360, 'DIS-TE4': .9250}),
+    ('C2',  512,  512, 19.33, {'DIS-VD': .9030, 'DIS-TE1': .8840, 'DIS-TE2': .9170, 'DIS-TE3': .9243, 'DIS-TE4': .9080}),
+    ('C3',  384,  384, 22.85, {'DIS-VD': .8903, 'DIS-TE1': .8693, 'DIS-TE2': .9073, 'DIS-TE3': .9117, 'DIS-TE4': .8927}),
 ]
 
 
@@ -69,11 +72,11 @@ STYLES = {
 
 PANELS = [
     ('DIS-VD',  'DIS-VD'),
-    (DERIVED,   'DIS-TEs (TE1-TE4)'),
+    (DERIVED,   'DIS-TEs (TE1–TE4)'),
 ]
 
-XLIM = (0.82, 18.0)
-XTICKS = [1, 2, 5, 10, 16]
+XLIM = (4.0, 34.0)
+XTICKS = [5, 10, 20, 30]
 
 
 def _maxfm(fm_dict, ts):
@@ -98,7 +101,7 @@ def main():
     # Source figsize matches single-column \linewidth (~3.5"); we pin the
     # saved PDF to this size (no bbox_inches='tight') so LaTeX renders 1:1.
     fig = plt.figure(figsize=(3.5, 3.4))
-    gs = fig.add_gridspec(2, 1, hspace=0.32)
+    gs = fig.add_gridspec(2, 1, hspace=0.45)
 
     panel_axes = []
     for i, (ts, title) in enumerate(PANELS):

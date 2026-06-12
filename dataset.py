@@ -134,6 +134,10 @@ class MyData(data.Dataset):
                 image = Image.fromarray(comp.clip(0, 255).astype(np.uint8))
 
             if config.background_color_synthesis:
+                if self.load_all:
+                    # putalpha mutates in place: copy first so the shared load_all cache
+                    # is not permanently converted to RGBA (and fork COW pages stay shared).
+                    image = image.copy()
                 image.putalpha(label)
                 array_image = np.array(image)
                 array_foreground = array_image[:, :, :3].astype(np.float32)

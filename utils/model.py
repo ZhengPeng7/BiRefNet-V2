@@ -1,6 +1,5 @@
 import time
 import torch
-import torch.nn as nn
 
 
 def count_parameters(model) -> tuple[int, int]:
@@ -11,50 +10,24 @@ def count_parameters(model) -> tuple[int, int]:
 
 
 def count_flops_macs(model, input_size=(1, 3, 1024, 1024)) -> tuple[float, float]:
-    """Count FLOPs and MACs using hook-based method. Returns (total_flops, total_macs)."""
-    flops_dict = {}
+    """Count FLOPs and MACs via torch.utils.flop_counter.FlopCounterMode.
 
-    def _accumulate(module, flops, macs):
-        key = str(module)
-        entry = flops_dict.setdefault(key, {'flops': 0, 'macs': 0})
-        entry['flops'] += flops
-        entry['macs'] += macs
-
-    def conv_hook(module, input, output):
-        output_channels, output_height, output_width = output[0].size()
-        kernel_ops = module.kernel_size[0] * module.kernel_size[1] * (module.in_channels / module.groups)
-        bias_ops = 1 if module.bias is not None else 0
-        macs = output_height * output_width * output_channels * (kernel_ops + bias_ops)
-        _accumulate(module, 2 * macs, macs)
-
-    def linear_hook(module, input, output):
-        macs = module.weight.numel() + (module.bias.numel() if module.bias is not None else 0)
-        _accumulate(module, 2 * macs, macs)
-
-    def norm_hook(module, input, output):
-        elements = input[0].numel()
-        _accumulate(module, 5 * elements, elements)
-
-    hooks = []
-    for module in model.modules():
-        if isinstance(module, nn.Conv2d):
-            hooks.append(module.register_forward_hook(conv_hook))
-        elif isinstance(module, nn.Linear):
-            hooks.append(module.register_forward_hook(linear_hook))
-        elif isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)):
-            hooks.append(module.register_forward_hook(norm_hook))
+    Counts all matmul-class ops (conv / linear / bmm / SDPA attention) with their
+    full batch/token dimensions. The previous hook-based counter missed the token
+    dimension of nn.Linear (~1000x undercount on ViT backbones) and all functional
+    SDPA matmuls. Cheap elementwise/normalization ops are not counted (<0.1% here).
+    Returns (total_flops, total_macs); flops = 2 * macs by the matmul convention.
+    """
+    from torch.utils.flop_counter import FlopCounterMode
 
     device = next(model.parameters()).device
     model.eval()
-    with torch.no_grad():
+    counter = FlopCounterMode(display=False)
+    with counter, torch.no_grad():
         model(torch.randn(*input_size).to(device))
 
-    for hook in hooks:
-        hook.remove()
-
-    total_flops = sum(v['flops'] for v in flops_dict.values())
-    total_macs = sum(v['macs'] for v in flops_dict.values())
-    return total_flops, total_macs
+    total_flops = counter.get_total_flops()
+    return total_flops, total_flops / 2
 
 
 def get_model_complexity(model, input_size=(1, 3, 1024, 1024), verbose=True) -> dict:

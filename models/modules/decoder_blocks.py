@@ -220,8 +220,11 @@ class BasicDecBlkDualBranch_Full(nn.Module):
         # Pre-expanded depthwise sobel kernels: avoid per-forward .repeat(C,...) allocation.
         sobel_x = torch.FloatTensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]).view(1, 1, 3, 3).repeat(inter_channels, 1, 1, 1)
         sobel_y = torch.FloatTensor([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]).view(1, 1, 3, 3).repeat(inter_channels, 1, 1, 1)
-        self.register_buffer('sobel_x', sobel_x)
-        self.register_buffer('sobel_y', sobel_y)
+        # persistent=False: deterministic constants must not enter the state_dict
+        # (their pre-expanded (C,1,3,3) shape would otherwise break strict
+        # load_state_dict across any future shape/layout change of the constant).
+        self.register_buffer('sobel_x', sobel_x, persistent=False)
+        self.register_buffer('sobel_y', sobel_y, persistent=False)
 
         self.edge_proj = nn.Sequential(
             nn.Conv2d(inter_channels * 2, inter_channels // 2, 1),

@@ -3,8 +3,8 @@
 
 One metric (S_m) on 11 axes (DIS5K + HRSOD + COD), three lines:
     - per-task specialist (DiffDIS / PGNet / ZoomNeXt)
-    - BiRefNet  (Ours, v1)
-    - BiRefNet2 (Ours, this work)
+    - BiRefNet (v1)
+    - BiRefNet 2 (Ours)
 
 Designed for single-column figure environment in IEEE TPAMI (~3.5" wide);
 source figsize is set to the target physical width so LaTeX renders
@@ -81,9 +81,9 @@ LINE = {
     'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=4.0, lw=1.1, z=3,
                        label='Specialist (DIS=DiffDIS / HRSOD=PGNet / COD=ZoomNeXt)'),
     'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.5, lw=1.4, z=4,
-                       label='BiRefNet (Ours, v1)'),
+                       label='BiRefNet'),
     'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=5.5, lw=1.9, z=5,
-                       label='BiRefNet2 (Ours, this work)'),
+                       label='BiRefNet 2 (Ours)'),
 }
 
 

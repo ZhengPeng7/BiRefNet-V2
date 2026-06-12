@@ -17,7 +17,8 @@ JSON_PATH = DATA_DIR / 'benchmark_data.json'
 
 
 def setup_project_path():
-    """Insert BiRefNet2/ on sys.path and chdir there (config reads scripts/train.sh)."""
+    """Insert BiRefNet2/ on sys.path and chdir there (for relative ckpt/pred paths;
+    configs itself is CWD-independent since the misc.py anchor fix)."""
     if str(PROJ_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJ_ROOT))
     os.chdir(PROJ_ROOT)
@@ -54,6 +55,24 @@ def build_model(method: str, pretrained: bool = True):
         from models.birefnet2.birefnet2 import BiRefNet2
         return BiRefNet2(bb_pretrained=pretrained)
     raise ValueError(f"Unknown method: {method}")
+
+
+def set_config_resolution(res: int):
+    """Pin config.size/ir_size/or_size (+ derived max_size) to res x res.
+
+    BiRefNet2.forward resizes its input to config.size / config.ir_size internally
+    (birefnet2._resize_to), so sweeping only the input tensor measures config.size,
+    not `res`. The model reads the config singleton live at forward time and has no
+    build-time consumer of size, so mutating the singleton retargets an already-built
+    model without rebuilding. Call before each per-resolution measurement.
+    """
+    if res <= 0 or res % 32 != 0:
+        raise ValueError(f"resolution must be a positive multiple of 32 "
+                         f"(configs/data.py size invariant), got {res}")
+    setup_project_path()
+    from configs.config import config
+    config.size = config.ir_size = config.or_size = (res, res)
+    config.max_size = (res, res)
 
 
 def gpu_tag() -> str:

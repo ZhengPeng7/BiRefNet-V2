@@ -186,17 +186,28 @@ def main():
     if not args.dry_run:
         model, processor = load_model(args.model_id, args.max_pixels, args.min_pixels)
 
-    results = []
+    # All completed entries live in `merged` from the start, so every (periodic or
+    # final) save rewrites the FULL completed set — the old append-as-reached list
+    # lost later-ordered completed entries when a resumed run crashed mid-way.
+    merged = dict(existing)
+
+    def _save() -> int:
+        os.makedirs(args.output_dir, exist_ok=True)
+        ordered = [merged[s['img_key']] for s in samples if s['img_key'] in merged]
+        with open(output_path, 'w') as f:
+            json.dump(ordered, f, indent=2, ensure_ascii=False)
+        return len(ordered)
+
     failed = []
+    n_new = 0
     for sample in tqdm(samples, desc=f'Generating descriptions for {args.split}'):
         img_key = sample['img_key']
 
-        if img_key in existing:
-            results.append(existing[img_key])
+        if img_key in merged:
             continue
 
         if args.dry_run:
-            results.append({
+            merged[img_key] = {
                 'img': img_key,
                 'prompts': [
                     'DRY_RUN: default (category+appearance+scene, ~15 words)',
@@ -204,7 +215,7 @@ def main():
                     'DRY_RUN: brief (category+appearance, ~7 words)',
                     'DRY_RUN: detailed (full description, ~25 words)',
                 ],
-            })
+            }
             continue
 
         try:
@@ -214,25 +225,22 @@ def main():
                 print(f'\nFailed to parse response for {img_key}: {response[:100]}')
                 failed.append({'img': img_key, 'raw_response': response})
                 continue
-            results.append({
+            merged[img_key] = {
                 'img': img_key,
                 'prompts': prompts,
-            })
+            }
         except Exception as e:
             print(f'\nError processing {img_key}: {e}')
             failed.append({'img': img_key, 'error': str(e)})
             continue
 
-        # Periodic save every 100 images
-        if len(results) % 100 == 0:
-            os.makedirs(args.output_dir, exist_ok=True)
-            with open(output_path, 'w') as f:
-                json.dump(results, f, indent=2, ensure_ascii=False)
+        # Periodic save every 100 newly generated images
+        n_new += 1
+        if n_new % 100 == 0:
+            _save()
 
-    os.makedirs(args.output_dir, exist_ok=True)
-    with open(output_path, 'w') as f:
-        json.dump(results, f, indent=2, ensure_ascii=False)
-    print(f'\nSaved {len(results)} descriptions to {output_path}')
+    n_saved = _save()
+    print(f'\nSaved {n_saved} descriptions to {output_path}')
 
     if failed:
         failed_path = os.path.join(args.output_dir, f'{args.split}_failed.json')

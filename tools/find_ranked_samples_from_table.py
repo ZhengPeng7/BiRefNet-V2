@@ -24,9 +24,8 @@ Two ways to declare desired method ordering:
         method by >= strong_gap_pct (not just its right neighbour).
         Sort key: leader's adv_rel vs second-best (auto-direction).
 
-Modes:
-  Default (per-testset): top-K samples chosen independently in each testset.
-  --global_top_k N: pool all testsets, take the global top-N by sort key.
+Selection: all testsets are pooled and the global top-K samples are taken by
+sort key (`--top_k`; there is no per-testset mode).
 """
 import os
 import re

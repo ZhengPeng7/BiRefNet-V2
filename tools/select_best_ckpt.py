@@ -33,7 +33,10 @@ TASK_TO_FIELDS = {
     'PolypSeg':   ["Dataset", "Method", "meanDice", "meanIoU", "wFmeasure", "Smeasure", "maxEm", "MAE", "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", "mBA", "maxBIoU", "meanBIoU"],
 }
 
-# Per-task testset list — kept in sync with configs/task.py.
+# Per-task RANKING testsets. NOTE: deliberately a SUBSET of the evaluated testsets in
+# configs/task.py for some tasks (common benchmark exclusions): COD drops CHAMELEON,
+# HRSOD keeps only DAVIS-S/TE-HRSOD/TE-UHRSD. Excluded sets are still evaluated and
+# logged by eval.sh — they just do not enter the ranking mean (printed at runtime).
 TASK_TO_TESTSETS = {
     'DIS5K':      ['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'],
     'COD':        ['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K'][1:],
@@ -42,6 +45,13 @@ TASK_TO_TESTSETS = {
     'General-2K': ['DIS-VD', 'TE-P3M-500-NP'],
     'Matting':    ['TE-P3M-500-P', 'TE-P3M-500-NP'],
     'PolypSeg':   ['TE-Kvasir', 'TE-CVC-ClinicDB', 'TE-CVC-ColonDB', 'TE-CVC-300', 'TE-ETIS'],
+}
+
+# Full evaluated lists (mirror of configs/task.py) for tasks where the ranking set
+# above is a deliberate subset — used only to print what is excluded at runtime.
+CONFIG_TASK_TESTSETS = {
+    'COD':   ['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K'],
+    'HRSOD': ['DAVIS-S', 'TE-HRSOD', 'TE-UHRSD', 'DUT-OMRON', 'TE-DUTS'],
 }
 
 # Per-task default ranking metric = the first metric column of TASK_TO_FIELDS
@@ -61,7 +71,7 @@ LOW_BETTER  = {'MAE', 'HCE', 'MSE', 'SAD', 'MAD', 'SAD-T', 'MSE-T', 'MAD-T', 'GR
 
 TIE_TOL = 1e-6
 
-# `-reso_WxH` suffix appended by inference.py:111 for non-default resolutions.
+# `-reso_WxH` suffix appended by inference.py for non-default resolutions (vs config.max_size).
 RESO_SUFFIX_RE = re.compile(r'-reso_\d+x\d+$')
 
 
@@ -243,7 +253,8 @@ def main():
                         choices=list(TASK_TO_FIELDS.keys()),
                         help=f'Task name (default: {_default_task})')
     parser.add_argument('--metric', type=str, default=None,
-                        help='Metric to optimize (default: per-task — Matting=SAD, others=maxFm)')
+                        help='Metric to optimize (default: the task primary — DIS5K/General*=maxFm, '
+                             'COD/HRSOD=Smeasure, Matting=SAD, PolypSeg=meanDice)')
     parser.add_argument('--top_n', type=int, default=5,
                         help='Keep the best N checkpoints (default: 5; boundary ties included)')
     parser.add_argument('--e_results_dir', type=str, default='e_results',
@@ -289,6 +300,11 @@ def main():
     if missing_testsets:
         print(f"Note: {len(missing_testsets)} testset(s) missing eval log, "
               f"skipping: {missing_testsets}")
+    excluded_by_design = [ts for ts in CONFIG_TASK_TESTSETS.get(args.task, [])
+                          if ts not in testsets_expected]
+    if excluded_by_design:
+        print(f"Note: ranking deliberately excludes {excluded_by_design} "
+              f"(evaluated but not part of the ranking mean; see TASK_TO_TESTSETS).")
 
     per_ts_rows = {ts: parse_eval_log(e_dir / f'{ts}_eval.log', fields) for ts in testsets}
 

@@ -8,7 +8,12 @@ class ConfigMisc:
         self.batch_size_valid = 1
         self.rand_seed = 7
 
-        run_sh_file = os.path.join('scripts', 'train.sh')
+        # Anchor to the package root so importing configs works from any CWD
+        # (a bare relative path broke `import configs.config` outside the repo root
+        # and forced per-tool chdir/try-except workarounds). Experiment copies are
+        # full trees, so each copy still resolves its own scripts/train.sh.
+        run_sh_file = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts', 'train.sh')
         if not os.path.isfile(run_sh_file):
             raise FileNotFoundError(
                 f"Expected train script not found: {run_sh_file}. "

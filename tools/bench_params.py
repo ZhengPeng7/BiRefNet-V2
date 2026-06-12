@@ -30,8 +30,14 @@ def detect_frozen_module(model) -> str | None:
 
 
 def measure_gmacs(model, resolution: int) -> float:
-    """Run one forward on CUDA (if available) and return GMACs via hook counting."""
+    """Run one forward on CUDA (if available) and return GMACs via FlopCounterMode.
+
+    Pins config.size/ir_size/or_size to `resolution` first — forward resizes its
+    input back to config.size, so the input tensor alone does not determine the
+    measured resolution (same fix as bench_fps/bench_max_res).
+    """
     from utils.model import count_flops_macs
+    bu.set_config_resolution(resolution)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model.to(device)
     _, macs = count_flops_macs(model, input_size=(1, 3, resolution, resolution))
