@@ -13,7 +13,6 @@ class SCFLoss(nn.Module):
     features, d_ij = 1 - cos(f_i, f_j)):
       - 'legacy':    Σ m_i m_j d_ij² / Σ m_i m_j d_ij   (historical, tail-biased;
                                                          retained for reproducibility)
-      - 'nobias':    Σ m_i m_j d_ij  / Σ m_i m_j        (unbiased E[d | fg])
       - 'laplacian': Σ W_ij (m_i - m_j)² / Σ W_ij,
                      W_ij = relu(cos(f_i, f_j) - τ)^p   (symmetric)
       - 'proto':     Σ m_i relu(τ - cos(f_i, p)) / Σ m_i,  p = normalize(Σ m_i f_i / Σ m_i)
@@ -26,7 +25,7 @@ class SCFLoss(nn.Module):
 
     def __init__(self, variant='laplacian', sim_threshold=0.3, sim_power=1, downsample_size=64):
         super().__init__()
-        assert variant in ('legacy', 'nobias', 'laplacian', 'proto'), f'unknown SCF variant: {variant}'
+        assert variant in ('legacy', 'laplacian', 'proto'), f'unknown SCF variant: {variant}'
         self.variant = variant
         self.sim_threshold = sim_threshold
         self.sim_power = sim_power
@@ -105,12 +104,3 @@ class SCFLoss(nn.Module):
             num = m_sum_sq - 2 * m_cos_m + m_cs_m
             den = m_sum_sq - m_cos_m + eps
             return (num / den).mean()
-
-        # nobias:  Σ m_i m_j (1 − cos_ij) = (Σm)² − m⊤ cos m,   Σ m_i m_j = (Σm)²
-        cm = torch.bmm(cos_sim, m.unsqueeze(2)).squeeze(2).float()          # (B, N)
-        m_f = m.float()
-        m_sum_sq = m_f.sum(dim=1).pow(2)                                    # (B,)
-        m_cos_m = (m_f * cm).sum(dim=1)                                     # (B,)
-        num = m_sum_sq - m_cos_m
-        den = m_sum_sq + eps
-        return (num / den).mean()
