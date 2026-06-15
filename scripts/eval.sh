@@ -1,4 +1,5 @@
 #!/bin/bash
+# Example: ./scripts/eval.sh e_preds ckpts/BiRefNet2
 # CPU-only evaluation: sequential per-testset loop. Same logic as the eval portion
 # of the legacy test.sh, factored out so train_test.sh can background it (overlap
 # eval with the next iteration's training).

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Example: ./scripts/train.sh BiRefNet2 0,1
 # Run script
 # Settings of training & test for different tasks.
 method=${1:-"BiRefNet2"}

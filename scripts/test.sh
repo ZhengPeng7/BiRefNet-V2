@@ -1,4 +1,5 @@
 #!/bin/bash
+# Example: ./scripts/test.sh 0,1 e_preds config.size ckpts/BiRefNet2
 # Thin wrapper kept for backward compatibility: infer (multi-GPU sharded) + eval (CPU).
 # train_test.sh bypasses this and calls infer.sh / eval.sh directly to background eval.
 

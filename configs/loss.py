@@ -6,8 +6,9 @@ class ConfigLoss:
         #   - 'legacy':    historical pixel-affinity form (tail-biased, can't descend;
         #                  kept for reproducibility — do not use in new work)
         #   - 'nobias':    unbiased E[d | fg] — removes tail-bias (ablation)
-        #   - 'laplacian': symmetric graph-Laplacian — recommended
-        self.scf = [None, 'legacy', 'nobias', 'laplacian'][3]
+        #   - 'laplacian': symmetric graph-Laplacian
+        #   - 'proto':     directional anti-leak vs soft FG prototype (O(N))
+        self.scf = [None, 'legacy', 'nobias', 'laplacian', 'proto'][3]
         self.scf_sim_threshold = 0.3        # τ; only used by 'laplacian'
         self.scf_sim_power = 1               # p; only used by 'laplacian'
         self.scf_downsample_size = 64        # matches DINOv3-L patch grid at 1024 input

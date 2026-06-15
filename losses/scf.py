@@ -15,14 +15,18 @@ class SCFLoss(nn.Module):
                                                          retained for reproducibility)
       - 'nobias':    Σ m_i m_j d_ij  / Σ m_i m_j        (unbiased E[d | fg])
       - 'laplacian': Σ W_ij (m_i - m_j)² / Σ W_ij,
-                     W_ij = relu(cos(f_i, f_j) - τ)^p   (symmetric; recommended)
+                     W_ij = relu(cos(f_i, f_j) - τ)^p   (symmetric)
+      - 'proto':     Σ m_i relu(τ - cos(f_i, p)) / Σ m_i,  p = normalize(Σ m_i f_i / Σ m_i)
+                     directional anti-leak vs the soft FG prototype (O(N); only penalizes
+                     FG pixels dissimilar to the prototype — never pulls BG up or smooths
+                     across boundaries, unlike 'laplacian')
 
     bb_feat is detached — the loss only shapes the mask.
     """
 
     def __init__(self, variant='laplacian', sim_threshold=0.3, sim_power=1, downsample_size=64):
         super().__init__()
-        assert variant in ('legacy', 'nobias', 'laplacian'), f'unknown SCF variant: {variant}'
+        assert variant in ('legacy', 'nobias', 'laplacian', 'proto'), f'unknown SCF variant: {variant}'
         self.variant = variant
         self.sim_threshold = sim_threshold
         self.sim_power = sim_power
@@ -54,12 +58,25 @@ class SCFLoss(nn.Module):
         N = H * W
 
         feat_flat = F.normalize(feat_ds, dim=1).reshape(B, C, N)      # (B, C, N)
+        eps = 1e-6
+
+        if self.variant == 'proto':
+            # Directional anti-leak (O(N), no N×N matrix): penalize pixels you call FG
+            # (high m) whose feature is far from the soft FG prototype. Only punishes
+            # leak — never pulls BG up or smooths across boundaries (unlike 'laplacian').
+            f = feat_flat.float()                                          # (B, C, N) unit-norm
+            m = mask_ds.reshape(B, N).float()                             # (B, N) in [0,1]
+            proto = F.normalize((f * m.unsqueeze(1)).sum(dim=2)
+                                / m.sum(dim=1, keepdim=True).add(eps), dim=1)   # (B, C)
+            s = torch.bmm(proto.unsqueeze(1), f).squeeze(1)              # (B, N) cos(f_i, proto)
+            leak = (self.sim_threshold - s).clamp(min=0.0)              # relu(τ − s)
+            return ((m * leak).sum(dim=1) / m.sum(dim=1).add(eps)).mean()
+
         cos_sim = torch.bmm(feat_flat.transpose(1, 2), feat_flat)     # (B, N, N)
 
         # Upcast m to cos_sim dtype so the bmm dtype-matches. In real training
         # bb_feat is fp32 (Accelerator casts model outputs), so cos_sim is fp32 and
         # this upcasts the bf16 mask to fp32; the bmm then runs in fp32.
-        eps = 1e-6
         m = mask_ds.reshape(B, N).to(cos_sim.dtype)                   # (B, N)
 
         if self.variant == 'laplacian':

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Example: ./scripts/infer.sh 0,1 e_preds config.size ckpts/BiRefNet2
 # Multi-GPU inference via torchrun + Accelerator (matches the training launcher).
 # inference.py uses Accelerator(even_batches=False), so each rank consumes a strided,
 # non-overlapping image subset per testset (no duplicate writes across ranks).

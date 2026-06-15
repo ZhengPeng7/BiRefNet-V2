@@ -1,4 +1,5 @@
 #!/bin/bash
+# Example: ./scripts/make_a_copy.sh BiRefNet2_copy
 # Set dst repo here.
 repo=$1
 mkdir -p ../${repo}
