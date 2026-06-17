@@ -70,6 +70,11 @@ class Trainer:
             if self.accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], current_step)
             self.lr_scheduler.step()
+            # Progressive unfreeze (v3): gate the bb group LR to 0 until epoch K (DDP-safe; the
+            # scheduler rewrites all group LRs each step, so override AFTER step). Default K=1 → skip.
+            if config.unfreeze_bb_start_epoch > 1 and epoch < config.unfreeze_bb_start_epoch:
+                for g in self.optimizer.param_groups[1:]:
+                    g['lr'] = 0.0
 
             if (epoch < 2 and batch_idx < 100 and batch_idx % 20 == 0) or batch_idx % max(100, len(self.train_loader) / 100 // 100 * 100) == 0:
                 info_progress = f'Epoch[{epoch}/{self.args.epochs}] Iter[{batch_idx}/{len(self.train_loader)}].'

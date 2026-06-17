@@ -1,3 +1,4 @@
+import re
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -45,8 +46,20 @@ class BiRefNet2(
         self.decoder = Decoder(channels)
 
         if self.config.freeze_bb:
+            # L2c: optionally keep the last N DINOv3 transformer blocks trainable. n=0 → all
+            # bb frozen (byte-identical baseline). Unfrozen blocks get a low LR in model_optim.
+            n_unfreeze = self.config.unfreeze_bb_last_n
+            unfrozen_blocks = set()
+            if n_unfreeze > 0:
+                blk_idxs = sorted({int(m.group(1)) for key, _ in self.named_parameters()
+                                   for m in [re.search(r'bb\.model\.blocks\.(\d+)\.', key)] if m})
+                unfrozen_blocks = set(blk_idxs[-n_unfreeze:])   # last N blocks → kept trainable
+            bitfit = self.config.unfreeze_bb_mode == 'norm_bias'   # BitFit: only 1-D norm/bias/scale
             for key, value in self.named_parameters():
                 if key.startswith('bb.') and 'refiner.' not in key:
+                    m = re.search(r'bb\.model\.blocks\.(\d+)\.', key)
+                    if m and int(m.group(1)) in unfrozen_blocks and (not bitfit or value.ndim == 1):
+                        continue  # unfrozen block: full params, or (BitFit) only 1-D params
                     value.requires_grad = False
 
     def forward_enc(self, x):

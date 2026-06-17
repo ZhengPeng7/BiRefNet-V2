@@ -38,9 +38,41 @@ class WBCELoss(nn.Module):
         return (w * bce).mean()
 
 
+class TSBCELoss(nn.Module):
+    """Thin-structure / hole-boundary weighted BCE (L2a).
+
+    Weight w(x) = 1 + alpha * band(x), band = morphological gradient of GT (dilate−erode
+    via maxpool, GPU/compile-friendly). The band covers every GT contour — the OUTER object
+    edge AND the INNER edges of openwork holes — so the model is penalized harder exactly
+    where it fills see-through gaps (FP) or drops thin structure (FN). Cached per batch by
+    PixLoss like WBCELoss.
+    """
+    def __init__(self, alpha=None, band_px=None):
+        super().__init__()
+        cfg = config.thin_struct_loss
+        self.alpha = alpha if alpha is not None else cfg['alpha']
+        self.band_px = band_px if band_px is not None else cfg['band_px']
+        self._cached_w = None
+
+    def _compute_w(self, target):
+        with torch.no_grad():
+            g = (target > 0.5).float()
+            k = int(self.band_px) | 1                       # force odd kernel for symmetric pad
+            dil = F.max_pool2d(g, k, stride=1, padding=k // 2)
+            ero = -F.max_pool2d(-g, k, stride=1, padding=k // 2)
+            band = dil - ero                                 # contour band (outer + hole edges)
+            return 1.0 + self.alpha * band
+
+    def forward(self, pred, target):
+        w = self._cached_w if self._cached_w is not None else self._compute_w(target)
+        bce = F.binary_cross_entropy(pred, target, reduction='none')
+        return (w * bce).mean()
+
+
 loss_name_to_class = {
     'bce': nn.BCELoss,
     'wbce': WBCELoss,
+    'tsbce': TSBCELoss,
     'smooth_l1': nn.SmoothL1Loss,
     'iou': IoULoss,
     'ssim': SSIMLoss,
@@ -116,12 +148,12 @@ class PixLoss(nn.Module):
         loss = 0.
         loss_dict = {}
 
-        # Precompute DT-based weight once per batch so WBCELoss (called len(scaled_preds)
-        # times with the same gt) does not recompute the DT kernel per call.
-        # Numerically identical to uncached path.
-        wbce_criterions = [c for c in self.criterions_last.values() if isinstance(c, WBCELoss)]
-        for wbce in wbce_criterions:
-            wbce._cached_w = wbce._compute_w(gt)
+        # Precompute the per-pixel weight once per batch for any weight-map criterion
+        # (WBCELoss, TSBCELoss) — each is called len(scaled_preds) times with the same gt,
+        # so caching avoids recomputing the kernel per call. Numerically identical to uncached.
+        cached_criterions = [c for c in self.criterions_last.values() if hasattr(c, '_cached_w')]
+        for c in cached_criterions:
+            c._cached_w = c._compute_w(gt)
 
         try:
             for idx_scaled_pred, pred_lvl in enumerate(scaled_preds):
@@ -130,11 +162,12 @@ class PixLoss(nn.Module):
                 pred_lvl = pred_lvl.sigmoid()
                 for criterion_name, criterion in self.criterions_last.items():
                     if criterion_name == 'scf':
-                        # Only apply to last prediction, requires backbone features
-                        if idx_scaled_pred == len(scaled_preds) - 1 and bb_feat is not None:
+                        # Final pred always; all scaled_preds when scf_multiscale (deep
+                        # supervision, like bce/iou). Requires backbone features.
+                        if bb_feat is not None and (config.scf_multiscale or idx_scaled_pred == len(scaled_preds) - 1):
                             _loss = criterion(pred_lvl, bb_feat) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
                             loss += _loss
-                            loss_dict[criterion_name] = _loss.item()
+                            loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item()
                         continue
                     if idx_scaled_pred != len(scaled_preds) - 1 and criterion_name not in self.criterions_all_preds and self.lambdas_pix_last[criterion_name] > 0:
                         continue
@@ -142,7 +175,7 @@ class PixLoss(nn.Module):
                     loss += _loss
                     loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item() / len(scaled_preds)
         finally:
-            for wbce in wbce_criterions:
-                wbce._cached_w = None
+            for c in cached_criterions:
+                c._cached_w = None
 
         return loss, loss_dict

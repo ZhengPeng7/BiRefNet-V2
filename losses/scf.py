@@ -1,6 +1,8 @@
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from scipy import ndimage
 
 
 class SCFLoss(nn.Module):
@@ -19,13 +21,20 @@ class SCFLoss(nn.Module):
                      directional anti-leak vs the soft FG prototype (O(N); only penalizes
                      FG pixels dissimilar to the prototype — never pulls BG up or smooths
                      across boundaries, unlike 'laplacian')
+      - 'multicomp': connected-component anti-leak. Splits the predicted FG into spatial
+                     connected components, takes the largest as anchor, and penalizes pixels
+                     in OTHER components by their dissimilarity to the anchor prototype:
+                     Σ_{i∉anchor} m_i relu(τ - cos(f_i, p_anchor)) / Σ_{i∉anchor} m_i.
+                     Targets the (rare but cos-separable) semantic "island" leak — a spatially
+                     separate wrong object — WITHOUT penalizing connected diverse FG parts
+                     (proto's recall failure). Offline DIS-VD: island leak AUC 0.644 vs FG.
 
     bb_feat is detached — the loss only shapes the mask.
     """
 
     def __init__(self, variant='laplacian', sim_threshold=0.3, sim_power=1, downsample_size=64):
         super().__init__()
-        assert variant in ('legacy', 'laplacian', 'proto'), f'unknown SCF variant: {variant}'
+        assert variant in ('legacy', 'laplacian', 'proto', 'multicomp'), f'unknown SCF variant: {variant}'
         self.variant = variant
         self.sim_threshold = sim_threshold
         self.sim_power = sim_power
@@ -70,6 +79,42 @@ class SCFLoss(nn.Module):
             s = torch.bmm(proto.unsqueeze(1), f).squeeze(1)              # (B, N) cos(f_i, proto)
             leak = (self.sim_threshold - s).clamp(min=0.0)              # relu(τ − s)
             return ((m * leak).sum(dim=1) / m.sum(dim=1).add(eps)).mean()
+
+        if self.variant == 'multicomp':
+            # Connected-component anti-leak: penalize spatially-separate FG blobs that are
+            # dissimilar to the largest (anchor) component. CC labeling is non-differentiable
+            # routing (detached); gradient flows through m on penalized island pixels only.
+            f = feat_flat.float()                                        # (B, C, N) unit-norm
+            m = mask_ds.reshape(B, N).float()                            # (B, N)
+            losses = []
+            for b in range(B):
+                mb = m[b]
+                binar = mb > 0.5                                          # detached (bool)
+                if int(binar.sum()) < 4:
+                    continue
+                lab2d, ncomp = ndimage.label(
+                    binar.reshape(H, W).detach().cpu().numpy().astype(np.uint8),
+                    structure=np.ones((3, 3)))
+                if ncomp <= 1:
+                    continue                                             # single blob → nothing to penalize
+                lab = torch.from_numpy(lab2d.reshape(-1)).to(mb.device)  # (N,) component ids 1..ncomp
+                sizes = torch.bincount(lab[lab > 0], minlength=ncomp + 1)
+                anchor = int(sizes.argmax())
+                anchor_mask = (lab == anchor)
+                proto = F.normalize(
+                    (f[b] * anchor_mask.float().unsqueeze(0)).sum(dim=1)
+                    / anchor_mask.sum().clamp(min=1), dim=0)            # (C,)
+                s = (proto.unsqueeze(0) @ f[b]).squeeze(0)              # (N,) cos(f_i, anchor)
+                leak = (self.sim_threshold - s).clamp(min=0.0)
+                non_anchor = (binar & (~anchor_mask)).float()
+                # normalize by ANCHOR mass (independent of island m) so the loss is linear in
+                # island m → direct suppression gradient leak_i/anchor_mass on every dissimilar
+                # island pixel (a Σm/Σm_island mean would give 0 grad on a uniform island).
+                denom = (mb * anchor_mask.float()).sum().clamp(min=eps)
+                losses.append((mb * leak * non_anchor).sum() / denom)
+            if losses:
+                return torch.stack(losses).mean()
+            return (mask_ds * 0.0).sum()                                # no island in batch → 0 (keeps graph)
 
         cos_sim = torch.bmm(feat_flat.transpose(1, 2), feat_flat)     # (B, N, N)
 

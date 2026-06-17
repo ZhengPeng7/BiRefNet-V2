@@ -28,11 +28,26 @@ def init_models_optimizers(train_loader, args, device):
         # torch==2.9.x has a warning of legacy deprecation on this, but fixed in 2.10.0.
         torch.set_float32_matmul_precision('high')
 
+    # Param groups: ONLY when L2c unfreezes backbone blocks (config.unfreeze_bb_last_n > 0 — the
+    # config forces it to 0 unless the backbone is frozen) do we split a low-LR group for the
+    # unfrozen blocks (config.bb_lr_mult), so fine-tuning pretrained DINOv3 doesn't wreck it.
+    # Otherwise a single group == previous behavior (byte-identical). is_bb strips torch.compile's
+    # _orig_mod. prefix and keys on the backbone attribute name (robust, not a backbone-internal string).
+    if config.unfreeze_bb_last_n > 0:
+        is_bb = lambda n: n.replace('_orig_mod.', '').startswith('bb.')
+        trainable = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
+        bb_params = [p for n, p in trainable if is_bb(n)]
+        other_params = [p for n, p in trainable if not is_bb(n)]
+        param_groups = [{'params': other_params, 'lr': config.lr},
+                        {'params': bb_params, 'lr': config.lr * config.bb_lr_mult}]
+    else:
+        param_groups = [p for p in model.parameters() if p.requires_grad]
+
     if config.optimizer == 'AdamW':
-        optimizer = optim.AdamW(params=[p for p in model.parameters() if p.requires_grad], lr=config.lr, weight_decay=0.05)
+        optimizer = optim.AdamW(param_groups, lr=config.lr, weight_decay=0.05)
     elif config.optimizer == 'Lion':
         from lion_pytorch import Lion
-        optimizer = Lion(params=[p for p in model.parameters() if p.requires_grad], lr=config.lr, weight_decay=0.01, use_triton=True)
+        optimizer = Lion(param_groups, lr=config.lr, weight_decay=0.01, use_triton=True)
     # Ablation (2026-04): Muon optimizer (.914-.918) removed — far below Lion baseline .926.
     lr_scheduler = build_lr_scheduler(
         optimizer,

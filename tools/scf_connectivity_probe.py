@@ -24,14 +24,14 @@ Two modes (share the RWR core; reuse eval_semantic_leakage feature pipeline):
 
 Example:
   cd BiRefNet2
+  # gt_root defaults to config.data_root_dir/config.task (platform-resolved); override only if needed.
   # A4500-local pre-filter (no predictions):
-  python tools/scf_connectivity_probe.py --mode gt_seed \
-      --gt_root /workspace/datasets/others/dis/DIS5K --testsets DIS-VD \
+  python tools/scf_connectivity_probe.py --mode gt_seed --testsets DIS-VD \
       --grid 64 --tau 0.5 0.6 0.7 --alpha 0.9 --limit_imgs 60
-  # H200 definitive test against existing predictions (NAME=PATH, PATH has <testset>/*.png):
+  # definitive test against existing predictions (NAME=PATH, PATH has <testset>/*.png):
   python tools/scf_connectivity_probe.py --mode pred_seed \
-      --pred_dirs proto=../scf_redux/03_proto/e_preds/scf_redux--epoch_50 no=../scf_redux/00_no/e_preds/scf_redux--epoch_50 \
-      --gt_root /workspace/datasets/others/dis/DIS5K --testsets DIS-VD --tau 0.5 0.6 0.7
+      --pred_dirs proto=../scf_redux/03_proto/e_preds/03_proto--epoch_50 no=../scf_redux/00_no/e_preds/00_no--epoch_50 \
+      --testsets DIS-VD --tau 0.5 0.6 0.7
   # validate the AUC machinery itself (no data):
   python tools/scf_connectivity_probe.py --self_test
 """
@@ -50,6 +50,7 @@ from PIL import Image
 
 # Reuse the exact training-time feature pipeline from the sibling tool.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import eval_semantic_leakage as esl  # noqa: E402
 from eval_semantic_leakage import load_backbone, preprocess_image, load_mask, extract_feature  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from configs.config import config  # noqa: E402
@@ -160,12 +161,16 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--self_test', action='store_true', help='validate AUC machinery, no data')
     ap.add_argument('--mode', choices=['gt_seed', 'pred_seed'], default='gt_seed')
-    ap.add_argument('--gt_root', help='GT root containing <testset>/{im,gt}/')
+    ap.add_argument('--gt_root', default=None,
+                    help='GT root containing <testset>/{im,gt}/; default = config.data_root_dir/config.task (platform-resolved)')
     ap.add_argument('--pred_dirs', nargs='*', default=[], help='pred_seed: NAME=PATH, PATH has <testset>/*.png')
     ap.add_argument('--testsets', nargs='+', default=['DIS-VD'])
     ap.add_argument('--bb_name', default=None)
     ap.add_argument('--image_size', type=int, default=1024)
     ap.add_argument('--grid', type=int, default=64, help='affinity grid (64 = DINOv3-L native @1024)')
+    ap.add_argument('--feat_idx', type=int, default=1,
+                    help='backbone feature index for the affinity graph; DINOv3-L out_indices=(5,11,17,23) '
+                         '-> 0/1/2/3 = block 5/11/17/23. Default 1 (block 11 = SCF training feature)')
     ap.add_argument('--tau', type=float, nargs='+', default=[0.5, 0.6, 0.7], help='affinity thresholds to sweep (>=0.5)')
     ap.add_argument('--power', type=float, default=1.0)
     ap.add_argument('--alpha', type=float, default=0.9, help='RWR propagation strength (teleport = 1-alpha)')
@@ -181,15 +186,17 @@ def main():
     if args.self_test:
         sys.exit(0 if self_test() else 1)
     if not args.gt_root:
-        sys.exit('--gt_root required (unless --self_test)')
+        args.gt_root = os.path.join(config.data_root_dir, config.task)  # platform-resolved via config
     if args.mode == 'pred_seed' and not args.pred_dirs:
         sys.exit('--pred_dirs required for --mode pred_seed')
 
     bb_name = args.bb_name or config.bb
+    esl._FEAT_IDX = args.feat_idx          # which backbone block feeds the affinity graph
     device = torch.device(args.device if torch.cuda.is_available() else 'cpu')
     G, N = args.grid, args.grid * args.grid
     rng = np.random.default_rng(args.seed)
-    print(f'Mode {args.mode} | bb {bb_name} | grid {G} | tau {args.tau} | alpha {args.alpha} K {args.K} | dev {device}')
+    print(f'Mode {args.mode} | bb {bb_name} | feat_idx {args.feat_idx} | grid {G} | tau {args.tau} | alpha {args.alpha} K {args.K} | dev {device}')
+    print(f'gt_root     : {args.gt_root}')
 
     methods = parse_pred_dirs(args.pred_dirs, args.testsets) if args.mode == 'pred_seed' else [('gt', None)]
     print('Loading backbone...')
