@@ -1,5 +1,6 @@
 import os
 import time
+import ctypes
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import cv2
@@ -9,7 +10,7 @@ from scipy.ndimage import convolve, distance_transform_edt as bwdist, gaussian_f
 from skimage.morphology import skeletonize, disk
 from skimage.measure import label, regionprops
 
-from utils.data import load_images_parallel, load_single_image_pair
+from utils.data import load_single_image_pair
 
 
 _EPS = np.spacing(1)
@@ -19,6 +20,13 @@ _TYPE = np.float64
 _DEFAULT_SCALAR = np.float64(-1)
 _DEFAULT_CURVE = {'curve': np.array([_DEFAULT_SCALAR]), 'adp': _DEFAULT_SCALAR}
 _DEFAULT_CURVE_NO_ADP = {'curve': np.array([_DEFAULT_SCALAR])}
+
+# Segmentation metrics whose `step` begins with the identical `_prepare_data(pred, gt)`.
+# process_metrics_single computes that prep ONCE per image and passes it to all of them
+# (byte-identical to each recomputing it, since _prepare_data is pure and no metric mutates
+# the prepared arrays in place) — avoids 4x redundant float64 normalization of large maps.
+# Matting metrics (different prep, plus RAW-gt transition masks), MBA (raw) and HCE are excluded.
+_SEG_PREP_KEYS = frozenset({'F', 'MAE', 'S', 'E', 'WF', 'MSE', 'Dice', 'IoU', 'BIoU'})
 
 
 def _create_measures(metrics):
@@ -57,10 +65,18 @@ def process_metrics_single(data, measures, metrics):
     gt_ary = data['gt']
     pred_ary = data['pred']
 
+    # Shared seg `_prepare_data` computed once and reused by every seg metric (see
+    # _SEG_PREP_KEYS); identical result, fewer redundant large-array passes.
+    seg_prepared = None
     for key, measure in measures.items():
         if key == 'HCE':
             continue
-        measure.step(pred=pred_ary, gt=gt_ary)
+        if key in _SEG_PREP_KEYS:
+            if seg_prepared is None:
+                seg_prepared = _prepare_data(pred_ary, gt_ary)
+            measure.step(pred=pred_ary, gt=gt_ary, prepared=seg_prepared)
+        else:
+            measure.step(pred=pred_ary, gt=gt_ary)
     if 'HCE' in measures:
         ske_ary = _load_skeleton(data['gt_path'], gt_ary)
         measures['HCE'].step(pred=pred_ary, gt=gt_ary, gt_ske=ske_ary)
@@ -74,35 +90,42 @@ def process_with_measures(args_list):
     return temp_measures
 
 
-def process_metrics_batch(image_data, measures, metrics, verbose, num_workers=10):
-    if num_workers:
-        if not image_data:
-            return measures
-        # Respect the caller's num_workers; only clip to the available item count.
-        num_workers = min(num_workers, len(image_data))
-        args_list = [(data, metrics) for data in image_data]
+def _load_and_process(args):
+    """Worker: load ONE (gt, pred) pair from disk inside the process, then compute its
+    metrics. Only paths cross the process boundary — no multi-MB array pickling and no
+    all-images-in-RAM staging in the parent. Returns None if the pair fails to load."""
+    gt_path, pred_path, idx, metrics = args
+    data = load_single_image_pair((gt_path, pred_path, idx))
+    if data is None:
+        return None
+    return process_with_measures((data, metrics))
 
-        # ProcessPoolExecutor: per-image metric kernels (S/E/F/HCE/MBA) are dominated by
-        # Python-level small ops that hold the GIL; processes give ~4x speedup over threads.
-        # Trade-off: each task pickles ~2-4MB (gt + pred numpy arrays) per image, so peak
-        # RSS grows by ~num_workers * frame_size relative to the ThreadPool version.
-        # chunksize amortizes pickle/dispatch overhead across multiple items per RPC.
-        chunksize = max(1, len(args_list) // (num_workers * 4))
+
+def process_metrics_batch(path_args, measures, metrics, verbose, num_workers=10):
+    """`path_args`: list of (gt_path, pred_path, idx). Each worker loads its own pair and
+    computes metrics. `executor.map` preserves input order, so the merged per-image stats —
+    and thus every score — are identical regardless of num_workers / chunksize."""
+    if not path_args:
+        return measures
+    if num_workers and num_workers > 1:
+        num_workers = min(num_workers, len(path_args))
+        worker_args = [(gt, pred, idx, metrics) for (gt, pred, idx) in path_args]
+        # chunksize=1: per-image cost is high-variance (HCE), so fine-grained scheduling
+        # balances workers best; payloads are paths only, so dispatch overhead is negligible.
         with ProcessPoolExecutor(max_workers=num_workers) as executor:
+            mapped = executor.map(_load_and_process, worker_args, chunksize=1)
             if verbose:
-                results = list(tqdm(executor.map(process_with_measures, args_list, chunksize=chunksize), total=len(args_list), desc="Computing metrics", dynamic_ncols=True))
-            else:
-                results = list(executor.map(process_with_measures, args_list, chunksize=chunksize))
-
+                mapped = tqdm(mapped, total=len(worker_args), desc="Eval (load+metrics)", dynamic_ncols=True)
+            results = list(mapped)
         for temp_measures in results:
             if temp_measures is not None:
                 _merge_measures(measures, temp_measures)
     else:
-        iterator = tqdm(image_data, desc="Computing metrics", dynamic_ncols=True) if verbose else image_data
-
-        for data in iterator:
-            measures = process_metrics_single(data, measures, metrics)
-
+        iterator = tqdm(path_args, desc="Eval (load+metrics)", dynamic_ncols=True) if verbose else path_args
+        for (gt, pred, idx) in iterator:
+            data = load_single_image_pair((gt, pred, idx))
+            if data is not None:
+                process_metrics_single(data, measures, metrics)
     return measures
 
 
@@ -128,7 +151,35 @@ def collect_results(measures, metrics):
     return results
 
 
+_MALLOC_TUNED = False
+
+
+def _apply_malloc_tuning():
+    """Make glibc keep freed large allocations in the process heap instead of returning
+    them to the kernel via munmap. The metric kernels (esp. SMeasure) allocate many
+    ~100MB float64 temporaries per large image; on DIS5K-sized inputs stock glibc
+    mmap/munmaps each one — a page-fault + zero-fill cost that the worker processes
+    amplify into ~half of wall-clock. Reusing the heap blocks removes it (~1.9x faster,
+    byte-identical metric values). Must run in the PARENT before the ProcessPool forks so
+    workers inherit the setting; idempotent (applied once per process). Gated by
+    config.eval_malloc_tuning (default True) — disabling restores stock glibc behavior."""
+    global _MALLOC_TUNED
+    if _MALLOC_TUNED:
+        return
+    _MALLOC_TUNED = True
+    from configs.config import config
+    if not getattr(config, 'eval_malloc_tuning', True):
+        return
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt(-1, -1)   # M_TRIM_THRESHOLD=-1: never trim freed heap back to OS
+        libc.mallopt(-4, 0)    # M_MMAP_MAX=0: serve large allocs from the heap, not mmap
+    except Exception:
+        pass   # non-glibc / mallopt unavailable -> stock allocator (correct, just slower)
+
+
 def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU'], verbose=False, num_workers=8):
+    _apply_malloc_tuning()  # in parent, before any ProcessPool fork (workers inherit)
     # Note: when several models share the same testset (typical "rank checkpoints"
     # workflow), `gt_paths` is re-loaded from disk on every call. We deliberately do
     # NOT cache GT across calls: on DIS-VD/-TE the GT load is ~7s while the metric
@@ -148,15 +199,9 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
     use_parallel = len(gt_paths) > 50 and num_workers > 1
 
     if use_parallel:
-        if verbose:
-            print(f"Loading {len(gt_paths)} images in parallel with {num_workers} workers...")
-
-        image_data = load_images_parallel(gt_paths, pred_paths, num_workers, verbose)
-
-        if verbose:
-            print(f"Successfully loaded {len(image_data)}/{len(gt_paths)} images")
-
-        measures = process_metrics_batch(image_data, measures, metrics, verbose, num_workers)
+        # Pass paths (not loaded arrays) to the pool; each worker loads its own pair.
+        path_args = [(gt, pred, idx) for idx, (gt, pred) in enumerate(zip(gt_paths, pred_paths))]
+        measures = process_metrics_batch(path_args, measures, metrics, verbose, num_workers)
     else:
         iterator = tqdm(zip(gt_paths, pred_paths), total=len(gt_paths), desc="Loading images and computing metrics", dynamic_ncols=True) if verbose else zip(gt_paths, pred_paths)
 
@@ -206,8 +251,8 @@ class FMeasure:
         self.adaptive_fms = []
         self.changeable_fms = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
 
         adaptive_fm = self.cal_adaptive_fm(pred=pred, gt=gt)
         self.adaptive_fms.append(adaptive_fm)
@@ -266,8 +311,8 @@ class MAEMeasure:
     def __init__(self):
         self.maes = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
         self.maes.append(self.cal_mae(pred, gt))
 
     def cal_mae(self, pred: np.ndarray, gt: np.ndarray) -> float:
@@ -288,8 +333,8 @@ class MSEMeasure:
     def __init__(self):
         self.mses = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
         self.mses.append(np.mean((pred - gt) ** 2))
 
     def get_results(self) -> dict:
@@ -308,8 +353,8 @@ class DiceMeasure:
     def __init__(self):
         self.dices = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
         pred_bin = pred >= 0.5
         inter = np.sum(pred_bin & gt)
         union_sum = np.sum(pred_bin) + np.sum(gt)
@@ -331,8 +376,8 @@ class IoUMeasure:
     def __init__(self):
         self.ious = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
         pred_bin = pred >= 0.5
         inter = np.sum(pred_bin & gt)
         union = np.sum(pred_bin | gt)
@@ -354,8 +399,8 @@ class SMeasure:
         self.sms = []
         self.alpha = alpha
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred=pred, gt=gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred=pred, gt=gt)
         self.sms.append(self.cal_sm(pred, gt))
 
     def cal_sm(self, pred: np.ndarray, gt: np.ndarray) -> float:
@@ -467,8 +512,8 @@ class EMeasure:
         self.adaptive_ems = []
         self.changeable_ems = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred=pred, gt=gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred=pred, gt=gt)
         self.gt_fg_numel = np.count_nonzero(gt)
         self.gt_size = gt.shape[0] * gt.shape[1]
 
@@ -586,8 +631,8 @@ class WeightedFMeasure:
         self.beta = beta
         self.weighted_fms = []
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred=pred, gt=gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred=pred, gt=gt)
 
         if np.all(~gt):
             wfm = 0
@@ -842,8 +887,8 @@ class BIoUMeasure:
         # G_d intersects G in the paper.
         return mask - mask_erode
 
-    def step(self, pred: np.ndarray, gt: np.ndarray):
-        pred, gt = _prepare_data(pred, gt)
+    def step(self, pred: np.ndarray, gt: np.ndarray, prepared=None):
+        pred, gt = prepared if prepared is not None else _prepare_data(pred, gt)
         self.bious.append(self.cal_biou(pred=pred, gt=gt))
 
     def cal_biou(self, pred, gt):

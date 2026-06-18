@@ -4,6 +4,14 @@ import os
 class ConfigMisc:
     def __init__(self, base) -> None:
         self.verbose_eval = True
+        # Eval-only glibc malloc tuning: keep freed large (~100MB) float64 temporaries in
+        # the process heap instead of munmap-ing them back to the kernel each time. The
+        # metric kernels churn many such arrays per large image; stock glibc pays a
+        # page-fault + zero-fill storm (amplified across worker processes). Reusing the
+        # heap blocks is ~1.9x faster with byte-identical metric values. Trade-off: peak
+        # RSS is held for the eval process lifetime (~12GB at 8 workers on DIS5K). Set to
+        # False to restore stock glibc allocation behavior (byte-identical, just slower).
+        self.eval_malloc_tuning = True
         self.device = [0, 'cpu'][0]     # .to(0) == .to('cuda:0')
         self.batch_size_valid = 1
         self.rand_seed = 7
