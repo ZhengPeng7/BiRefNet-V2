@@ -120,8 +120,9 @@ class PixLoss(nn.Module):
                     self.criterions_last[loss_name] = SCFLoss(
                         variant=config.scf,
                         sim_threshold=config.scf_sim_threshold,
-                        sim_power=config.scf_sim_power,
                         downsample_size=config.scf_downsample_size,
+                        detach=config.scf_detach,
+                        proto_source=config.scf_proto_source,
                     )
                 else:
                     self.criterions_last[loss_name] = loss_name_to_class[loss_name]()
@@ -162,10 +163,9 @@ class PixLoss(nn.Module):
                 pred_lvl = pred_lvl.sigmoid()
                 for criterion_name, criterion in self.criterions_last.items():
                     if criterion_name == 'scf':
-                        # Final pred always; all scaled_preds when scf_multiscale (deep
-                        # supervision, like bce/iou). Requires backbone features.
-                        if bb_feat is not None and (config.scf_multiscale or idx_scaled_pred == len(scaled_preds) - 1):
-                            _loss = criterion(pred_lvl, bb_feat) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
+                        # SCF applies to the final pred only (requires backbone features).
+                        if bb_feat is not None and idx_scaled_pred == len(scaled_preds) - 1:
+                            _loss = criterion(pred_lvl, bb_feat, gt) * self.lambdas_pix_last[criterion_name] * pix_loss_lambda
                             loss += _loss
                             loss_dict[criterion_name] = loss_dict.get(criterion_name, 0.) + _loss.item()
                         continue

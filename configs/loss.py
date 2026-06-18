@@ -1,23 +1,19 @@
 class ConfigLoss:
     def __init__(self, base) -> None:
-        # Semantically Consistent Foreground (SCF): regularizes the mask so its FG/BG
-        # partition aligns with DINOv3 feature-space clustering.
-        #   - None:        disabled
-        #   - 'legacy':    historical pixel-affinity form (tail-biased, can't descend;
-        #                  kept for reproducibility — do not use in new work)
-        #   - 'laplacian': symmetric graph-Laplacian
-        #   - 'proto':     directional anti-leak vs soft FG prototype (O(N))
-        #   - 'multicomp': connected-component anti-leak (penalizes spatially-separate FG
-        #                  blobs dissimilar to the largest; targets cos-separable semantic
-        #                  "island" leak without hurting connected diverse FG)
-        self.scf = [None, 'legacy', 'laplacian', 'proto', 'multicomp'][2]
-        self.scf_sim_threshold = 0.3        # τ; used by laplacian / proto / multicomp (not legacy)
-        self.scf_sim_power = 1               # p exponent on W=relu(cos−τ)^p; laplacian only
+        # Semantically Consistent Foreground (SCF): regularizes the mask so its FG aligns
+        # with DINOv3 feature-space semantics.
+        #   - None:    disabled
+        #   - 'proto': directional anti-leak vs the soft FG prototype (O(N)); penalizes FG
+        #              pixels whose DINOv3 feature is far (cos < τ) from the FG prototype.
+        # (legacy / laplacian / multicomp / multiscale removed 2026-06 — all ≤ proto.)
+        self.scf = [None, 'proto'][1]
+        self.scf_sim_threshold = 0.3        # τ; proto penalizes FG pixels with cos(f, proto) < τ
         self.scf_downsample_size = 64        # matches DINOv3-L patch grid at 1024 input
-        # Apply SCF at every scaled_pred (deep supervision, like bce/iou) vs final pred only.
-        # SCF's benefit is a training-dynamics prior; more supervision points may amplify it.
-        # Default False → final-only → byte-identical to baseline.
-        self.scf_multiscale = False
+        # proto upgrade knobs — defaults = original proto on detached x2 (byte-identical):
+        self.scf_feat = 'x2'                # SCF backbone tap: 'x2'(block11) | 'x4'(block23, inside unfreeze region)
+        self.scf_detach = True              # True: detach feat (shape mask only). False: grad→backbone
+                                            #   (representation regularizer; needs scf_feat='x4' to reach unfrozen blocks)
+        self.scf_proto_source = 'pred'      # prototype FG weighting: 'pred'(soft mask) | 'gt'(clean GT anchor)
 
         # WBCE global hyperparameters (used whenever 'wbce' appears in any loss dict below).
         self.wbce_sigma_px = 30

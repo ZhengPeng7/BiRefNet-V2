@@ -4,8 +4,9 @@ optionally prune the rest to save disk space.
 Reads <e_results_dir>/<testset>_eval.log produced by `train_test.sh`,
 aggregates the chosen metric across all testsets per (method-epoch[-reso])
 identifier, ranks them, writes the top-N rows (best->worst) to
-<e_results_dir>/<task>.log, and (unless --no_prune) deletes the ckpts/e_preds
-of every ranked checkpoint outside the top-N.
+<e_results_dir>/<task>.log, and (only with --prune) deletes the ckpts/e_preds
+of every ranked checkpoint outside the top-N. Pruning is OFF by default
+(manual inspection-safe); the pipeline (train_test.sh) passes --prune.
 
 Default ranking metric per task = the first metric column of TASK_TO_FIELDS
 (ordered by per-task priority): DIS5K/General/General-2K=maxFm, COD/HRSOD=Smeasure,
@@ -265,10 +266,12 @@ def main():
                         help='Root of checkpoint folders (default: ./ckpts)')
     parser.add_argument('--overwrite', action='store_true',
                         help='Overwrite <task>.log atomically instead of appending.')
-    parser.add_argument('--no_prune', action='store_true',
-                        help='Do NOT delete checkpoints/predictions outside the top-N.')
+    parser.add_argument('--prune', action='store_true',
+                        help='Delete checkpoints/predictions outside the top-N (default: keep all). '
+                             'The pipeline (train_test.sh) passes this; manual runs omit it to rank only.')
     parser.add_argument('--dry_run', action='store_true',
-                        help='With pruning on, only print the deletion manifest.')
+                        help='Print the deletion manifest without deleting anything '
+                             '(triggers the prune path in preview mode even without --prune).')
     args = parser.parse_args()
 
     if args.top_n < 1:
@@ -359,11 +362,11 @@ def main():
         print(f"  {rank}. {mid}  mean {metric}={mean:.4f}")
     print(f"Wrote: {out_path}")
 
-    if args.no_prune:
-        print("Pruning disabled (--no_prune).")
-    else:
+    if args.prune or args.dry_run:
         prune_checkpoints(keep_mids, ranked_mids, args.pred_root,
                           args.ckpt_root, args.dry_run, protect_mids=skipped_partial)
+    else:
+        print("Pruning disabled (default). Pass --prune to delete outside top-N, or --dry_run to preview.")
 
 
 if __name__ == '__main__':

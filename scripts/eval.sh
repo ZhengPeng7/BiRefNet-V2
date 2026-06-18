@@ -1,8 +1,6 @@
 #!/bin/bash
 # Example: ./scripts/eval.sh e_preds ckpts/BiRefNet2
-# CPU-only evaluation: sequential per-testset loop. Same logic as the eval portion
-# of the legacy test.sh, factored out so train_test.sh can background it (overlap
-# eval with the next iteration's training).
+# CPU-only evaluation, sequential per-testset. Factored out of test.sh so train_test.sh can background it.
 
 pred_root=${1:-e_preds}
 ckpt_folder=${2:-$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")}
@@ -12,7 +10,7 @@ testsets=$(python3 -m configs.config --print_testsets)
 
 testsets=(`echo ${testsets} | tr ',' ' '`) && testsets=${testsets[@]}
 case "${task}" in
-    'DIS5K') metrics='F+MAE+S+HCE' ;;
+    'DIS5K') metrics='F+MAE+S+E+HCE' ;;
     'COD') metrics='S+F+WF+E+MAE' ;;
     'HRSOD') metrics='S+F+MAE+E' ;;
     'General') metrics='F+MAE+S' ;;
@@ -21,13 +19,8 @@ case "${task}" in
     'PolypSeg') metrics='Dice+IoU+WF+S+E+MAE' ;;
 esac
 
-# NOTE on cross-testset parallelism: backgrounding the per-testset evals with `&` was
-# evaluated but the speedup is modest (~1.5x on a 48-core box) because N_testsets *
-# num_workers worker processes contend on CPU/memory bandwidth and IPC; worse, in
-# resource-constrained or cgroup-limited environments at least one process tends to
-# get OOM-killed, leaving partial results. The serial loop below stays correct and
-# predictable. If you do want fan-out and your host has the headroom, run multiple
-# `bash scripts/eval.sh` invocations on disjoint ckpt_folder values instead.
+# Serial on purpose: backgrounding per-testset evals gave only ~1.5x (CPU/mem-bandwidth contention)
+# and risked OOM-killed partial results. For fan-out, run separate eval.sh on disjoint ckpt_folders.
 for testset in ${testsets}; do
     python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder}
 done

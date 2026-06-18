@@ -105,7 +105,11 @@ class BiRefNet2(
                 scaled_preds, or_auxes = decoder_out
             else:
                 scaled_preds, or_auxes = decoder_out, None
-            bb_feat = x2.detach() if self.config.scf else None
+            if self.config.scf:
+                scf_feat = x4 if self.config.scf_feat == 'x4' else x2   # x4=block23 (inside unfreeze region) for nodetach
+                bb_feat = scf_feat.detach() if self.config.scf_detach else scf_feat
+            else:
+                bb_feat = None
             return [scaled_preds, [class_preds], bb_feat, or_auxes]
         return decoder_out
 
