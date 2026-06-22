@@ -1,28 +1,13 @@
 class ConfigLoss:
     def __init__(self, base) -> None:
-        # Semantically Consistent Foreground (SCF): regularizes the mask so its FG aligns
-        # with DINOv3 feature-space semantics.
-        #   - None:    disabled
-        #   - 'proto': directional anti-leak vs the soft FG prototype (O(N)); penalizes FG
-        #              pixels whose DINOv3 feature is far (cos < τ) from the FG prototype.
-        # (legacy / laplacian / multicomp / multiscale removed 2026-06 — all ≤ proto.)
-        self.scf = [None, 'proto'][1]
-        self.scf_sim_threshold = 0.3        # τ; proto penalizes FG pixels with cos(f, proto) < τ
-        self.scf_downsample_size = 64        # matches DINOv3-L patch grid at 1024 input
-        # proto upgrade knobs — defaults = original proto on detached x2 (byte-identical):
-        self.scf_feat = 'x2'                # SCF backbone tap: 'x2'(block11) | 'x4'(block23, inside unfreeze region)
-        self.scf_detach = True              # True: detach feat (shape mask only). False: grad→backbone
-                                            #   (representation regularizer; needs scf_feat='x4' to reach unfrozen blocks)
-        self.scf_proto_source = 'pred'      # prototype FG weighting: 'pred'(soft mask) | 'gt'(clean GT anchor)
+        # SCF (Semantically Consistent Foreground) loss removed 2026-06-21 — confirmed no
+        # robust maxFm gain across frozen + unfreeze waves (proto ≈ none, within noise; DINOv3
+        # cos affinity cannot separate leakage from FG, connectivity-probe RED). Gain came from
+        # backbone unfreeze (Vunf6) instead. Diagnostic tools kept under tools/ as research record.
 
         # WBCE global hyperparameters (used whenever 'wbce' appears in any loss dict below).
         self.wbce_sigma_px = 30
         self.wbce_clip_px = 50
-
-        # Thin-structure / hole-boundary weighted BCE (L2a). Emphasizes GT contours
-        # (outer + openwork hole inner edges) to fight hole-filling FP + thin-miss FN.
-        # Default off → 'tsbce' is not added below → byte-identical to baseline.
-        self.thin_struct_loss = {'enable': False, 'weight': 30, 'alpha': 4.0, 'band_px': 7}
 
         # OR loss now lives in its strategy-specific config (e.g. config.or_gradient['loss'])
         # in configs/model.py, so each OR strategy owns its own loss composition.
@@ -36,20 +21,10 @@ class ConfigLoss:
                 'bce': 30 * 1,
                 'iou': 2 * 1,
                 'ssim': 400 * 1,
-                'scf': 7 * bool(self.scf),
             }
         else:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,
                 'ssim': 10 * 1,
                 'mae': 100 * 1,
-                'scf': 7 * bool(self.scf),
             }
-
-        if self.thin_struct_loss['enable']:
-            self.lambdas_pix_last['tsbce'] = self.thin_struct_loss['weight']
-
-        # Loss weights for classification losses
-        self.lambdas_cls = {
-            'ce': 5.0
-        }

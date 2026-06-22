@@ -1,7 +1,6 @@
 import torch
 
 from losses.loss import PixLoss
-from losses.cls import ClsLoss
 from utils import AverageMeter
 from configs.config import config
 
@@ -19,15 +18,14 @@ class Trainer:
         self.or_module = accelerator.unwrap_model(model).decoder.or_module
 
         self.pix_loss = PixLoss()
-        self.cls_loss = ClsLoss()
         self.loss_log = AverageMeter()
 
     def _train_batch(self, batch):
         loss_dict = {}
-        inputs, gts, class_labels = batch[:3]
+        inputs, gts = batch[:2]
 
         self.optimizer.zero_grad()
-        scaled_preds, class_preds_lst, bb_feat, or_auxes = self.model(inputs, gts=gts)
+        scaled_preds, or_auxes = self.model(inputs, gts=gts)
 
         loss_out_ref = None
         if self.or_module is not None:
@@ -35,17 +33,11 @@ class Trainer:
             loss_dict['out_ref'] = loss_out_ref.item()
             self._out_ref_sub_losses = loss_out_ref_dict
 
-        if None in class_preds_lst:
-            loss_cls = 0.
-        else:
-            loss_cls = self.cls_loss(class_preds_lst, class_labels)
-            loss_dict['cls'] = loss_cls.item()
-
-        loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0, bb_feat=bb_feat)
+        loss_pix, loss_dict_pix = self.pix_loss(scaled_preds, torch.clamp(gts, 0, 1), pix_loss_lambda=1.0)
         loss_dict.update(loss_dict_pix)
         # Key prefixed with '0' on purpose: sorts this aggregate first in the TensorBoard scalar list.
         loss_dict['0verall_loss_pix'] = loss_pix.item()
-        loss = loss_pix + loss_cls
+        loss = loss_pix
         if loss_out_ref is not None:
             loss = loss + loss_out_ref
 
@@ -70,11 +62,6 @@ class Trainer:
             if self.accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], current_step)
             self.lr_scheduler.step()
-            # Progressive unfreeze (v3): gate the bb group LR to 0 until epoch K (DDP-safe; the
-            # scheduler rewrites all group LRs each step, so override AFTER step). Default K=1 → skip.
-            if config.unfreeze_bb_start_epoch > 1 and epoch < config.unfreeze_bb_start_epoch:
-                for g in self.optimizer.param_groups[1:]:
-                    g['lr'] = 0.0
 
             if (epoch < 2 and batch_idx < 100 and batch_idx % 20 == 0) or batch_idx % max(100, len(self.train_loader) / 100 // 100 * 100) == 0:
                 info_progress = f'Epoch[{epoch}/{self.args.epochs}] Iter[{batch_idx}/{len(self.train_loader)}].'

@@ -30,12 +30,6 @@ class ConfigModel:
         self.inward_ref_channels = [96, 96, 96, 96, 96] if self.dec_ipt else None
         self.use_SGG = self.dec_ipt
 
-        # High-frequency detail branch (L2b): a full-res conv stem on the input image adds a
-        # gated logit residual to the final prediction, injecting thin-structure/edge detail
-        # that the coarse frozen DINOv3 64x64 grid misses. gate init 0 → starts == baseline.
-        # Default off → module not built / not called → byte-identical to baseline.
-        self.hf_detail = {'enable': False, 'channels': 32}
-
         # Semantically Guided Gate type (for InwardReferenceModule)
         # Ablation (2026-04, exps-final_ablation/): Gate0 (.920), Gate2 (.921), GateAttn (.924 but O(N²)) removed.
         self.sgg_blk = [
@@ -50,21 +44,20 @@ class ConfigModel:
 
         # Ablation (2026-04, exps-final_ablation/): cxt_num=3 (.922), mul_scl_ipt='add' (.923) removed — no gain.
 
-        # Decoder block type
+        # Decoder block type. BasicDecBlk/ResBlk = v1-style ablation baselines; DualBranch = v2 default.
+        # Ablation (2026-06): BasicDecBlkDualBranch_MultiScale / _Full removed — their _x1 squeeze
+        #   variants tested .919-.922 (< baseline) in 2026-04; dec_blk-level versions never adopted.
         self.dec_blk = [
             'BasicDecBlk',                        # 0: conv only
             'ResBlk',                             # 1: pre-act residual
             'BasicDecBlkDualBranch',              # 2: dual-branch
-            'BasicDecBlkDualBranch_MultiScale',   # 3: multi-scale boundary
-            'BasicDecBlkDualBranch_Full',         # 4: full improvements
         ][2]
 
         # Ablation (2026-04, exps-final_ablation/): ResBlk_x4 (.922), ASPP_x3 (.919),
-        #   DualBranch_x1 (.922), DualBranch_Full_x1 (.919) removed — all ≤ baseline .926.
+        #   DualBranch_x1 (.922), DualBranch_Full_x1 (.919), MultiScale_x1 removed — all ≤ baseline .926.
         self.squeeze_block = [
             '',                                     # 0: no squeeze
             'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
-            'BasicDecBlkDualBranch_MultiScale_x1',  # 2: DualBranch multi-scale boundary + transformer
         ][1]
         if 'DualBranch' in self.dec_blk or 'DualBranch' in self.squeeze_block:
             self.transformer_block = [
@@ -90,24 +83,16 @@ class ConfigModel:
             'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',     # 41.5M+85.6M, 26.8M+28.7M, 26.8M+21.6M,
         ][13]
         self.freeze_bb = 'dino_v3' in self.bb
-        # Light backbone unfreeze (L2c): keep the last N backbone blocks trainable at a low LR
-        # (config.bb_lr_mult) to inject thin-structure discriminability the frozen 64x64 features
-        # lack. 0 = fully frozen (byte-identical baseline); cells override to >0.
-        self.unfreeze_bb_last_n = 0
-        self.bb_lr_mult = 0.03      # LR mult for the unfrozen backbone blocks (consumed by model_optim)
-        # Granularity within unfrozen blocks (v3): 'full' = all params (default, byte-identical);
-        # 'norm_bias' = only 1-D params (LayerNorm weight/bias, biases, LayerScale γ) → BitFit-style
-        # PEFT (~0.3M for all 24 blocks vs ~25M full last-2). Consumed by birefnet2 freeze loop.
-        self.unfreeze_bb_mode = 'full'
-        # Progressive unfreeze (v3): 1 = trainable from epoch 1 (default); K>1 = lr-gate the bb group
-        # to 0 for epochs 1..K-1 (DDP-safe; requires_grad unchanged), train it from epoch K onward.
-        # Consumed by trainer after lr_scheduler.step(). Meaningful only with unfreeze_bb_last_n > 0.
-        self.unfreeze_bb_start_epoch = 1
+        # Backbone unfreeze: keep the last N transformer blocks trainable at a low LR (bb_lr_mult).
+        # Default 6 = the last full DINOv3-L encoder stage (blocks 18-23) — the validated optimum
+        # (DIS5K 3-seed: full-unfreeze last-1-stage beats BitFit / deeper(崩) / shallower). 0 = fully frozen.
+        self.unfreeze_bb_last_n = 6
+        self.bb_lr_mult = 0.05      # LR mult for the unfrozen backbone blocks (consumed by model_optim);
+                                    # validated optimum (DIS5K 3-seed sweep: 0.05 > 0.03/0.01/0.10).
         # Config-level guard: unfreeze is meaningless without a frozen backbone → force the knobs
         # inert when freeze_bb is False (so a non-frozen backbone trains wholly at the full LR).
         if not self.freeze_bb:
             self.unfreeze_bb_last_n, self.bb_lr_mult = 0, None
-            self.unfreeze_bb_mode, self.unfreeze_bb_start_epoch = 'full', 1
 
         self.lateral_channels_in_collection = {
             'vgg16': [512, 512, 256, 128], 'vgg16bn': [512, 512, 256, 128], 'resnet50': [2048, 1024, 512, 256],
@@ -124,7 +109,6 @@ class ConfigModel:
 
         self.lat_blk = 'BasicLatBlk'
         self.dec_channels_inter = 64    # decoder block internal bottleneck channels
-        self.auxiliary_classification = False       # Only for DIS5K, where class labels are saved in `dataset.py`.
         self.model = 'BiRefNet2'
 
         self.weights_root_dir = os.path.join(base.sys_home_dir, 'weights/cv')

@@ -1,4 +1,5 @@
 import os
+import re
 import argparse
 from glob import glob
 from tqdm import tqdm
@@ -99,7 +100,7 @@ def main(args):
     model = model.to(device)
     weights_lst = sorted(
         glob(os.path.join(args.ckpt_folder, '*.pth')) if args.ckpt_folder else [args.ckpt],
-        key=lambda x: int(x.split('epoch_')[-1].split('.pth')[0]),
+        key=lambda x: int(m.group(1)) if (m := re.search(r'epoch_(\d+)\.pth$', x)) else -1,
         reverse=True
     )
     try:

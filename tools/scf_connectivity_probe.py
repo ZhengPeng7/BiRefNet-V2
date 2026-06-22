@@ -9,7 +9,7 @@ it looks like FG), the whole forward line is dead and SCF's ceiling stays at
 proto's +.004 VD.
 
 Core: label propagation / RWR  pi <- (1-a) r + a D^-1 W pi  over the frozen
-affinity W = relu(cos - tau)^p (the scf.py operator). pi_i = reachability of
+affinity W = relu(cos - tau)^p (reimplemented in affinity_W() below). pi_i = reachability of
 patch i from the seed set. Mann-Whitney AUC measures how well pi separates two
 patch groups. Seeds and evaluated patches never overlap (non-circular).
 
@@ -57,7 +57,7 @@ from configs.config import config  # noqa: E402
 
 
 def affinity_W(feat_cn, tau, p):
-    """feat_cn: (C, N) L2-normalized. W = relu(cos - tau)^p, zero diagonal (scf.py:83-85)."""
+    """feat_cn: (C, N) L2-normalized. W = relu(cos - tau)^p, zero diagonal (SCF affinity operator)."""
     cos = feat_cn.t() @ feat_cn                       # (N, N)
     W = (cos - tau).clamp(min=0.0)
     if p != 1:

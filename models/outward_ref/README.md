@@ -80,5 +80,5 @@ strategies — the four hooks (`prepare`, `forward_stage`, `forward_final`,
 A round of 9 candidate OR designs (clDice, FG/BG contrast, BoundaryDistance,
 Binarization, Topology/PH, Connectivity, CLIP-FG, RegionPurity, SelfDistill)
 was tested in 2026-04. None reliably beat the `gradient` baseline; differences
-were within seed noise (~0.002–0.004 maxFm). See
-`memory/feedback_or_lessons.md` for details and what to avoid next time.
+were within seed noise (~0.002–0.004 maxFm). The retired OR experiment group
+(archived under `temp_save/exps_archived_2026-06/or_new/`) holds the per-design results.

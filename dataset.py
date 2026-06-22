@@ -12,23 +12,6 @@ from utils import path_to_image, preproc
 
 
 Image.MAX_IMAGE_PIXELS = None       # remove DecompressionBombWarning
-_class_labels_TR_sorted = (
-    'Airplane, Ant, Antenna, Archery, Axe, BabyCarriage, Bag, BalanceBeam, Balcony, Balloon, Basket, BasketballHoop, Beatle, Bed, Bee, Bench, Bicycle, '
-    'BicycleFrame, BicycleStand, Boat, Bonsai, BoomLift, Bridge, BunkBed, Butterfly, Button, Cable, CableLift, Cage, Camcorder, Cannon, Canoe, Car, '
-    'CarParkDropArm, Carriage, Cart, Caterpillar, CeilingLamp, Centipede, Chair, Clip, Clock, Clothes, CoatHanger, Comb, ConcretePumpTruck, Crack, Crane, '
-    'Cup, DentalChair, Desk, DeskChair, Diagram, DishRack, DoorHandle, Dragonfish, Dragonfly, Drum, Earphone, Easel, ElectricIron, Excavator, Eyeglasses, '
-    'Fan, Fence, Fencing, FerrisWheel, FireExtinguisher, Fishing, Flag, FloorLamp, Forklift, GasStation, Gate, Gear, Goal, Golf, GymEquipment, Hammock, '
-    'Handcart, Handcraft, Handrail, HangGlider, Harp, Harvester, Headset, Helicopter, Helmet, Hook, HorizontalBar, Hydrovalve, IroningTable, Jewelry, Key, '
-    'KidsPlayground, Kitchenware, Kite, Knife, Ladder, LaundryRack, Lightning, Lobster, Locust, Machine, MachineGun, MagazineRack, Mantis, Medal, MemorialArchway, '
-    'Microphone, Missile, MobileHolder, Monitor, Mosquito, Motorcycle, MovingTrolley, Mower, MusicPlayer, MusicStand, ObservationTower, Octopus, OilWell, '
-    'OlympicLogo, OperatingTable, OutdoorFitnessEquipment, Parachute, Pavilion, Piano, Pipe, PlowHarrow, PoleVault, Punchbag, Rack, Racket, Rifle, Ring, Robot, '
-    'RockClimbing, Rope, Sailboat, Satellite, Scaffold, Scale, Scissor, Scooter, Sculpture, Seadragon, Seahorse, Seal, SewingMachine, Ship, Shoe, ShoppingCart, '
-    'ShoppingTrolley, Shower, Shrimp, Signboard, Skateboarding, Skeleton, Skiing, Spade, SpeedBoat, Spider, Spoon, Stair, Stand, Stationary, SteeringWheel, '
-    'Stethoscope, Stool, Stove, StreetLamp, SweetStand, Swing, Sword, TV, Table, TableChair, TableLamp, TableTennis, Tank, Tapeline, Teapot, Telescope, Tent, '
-    'TobaccoPipe, Toy, Tractor, TrafficLight, TrafficSign, Trampoline, TransmissionTower, Tree, Tricycle, TrimmerCover, Tripod, Trombone, Truck, Trumpet, Tuba, '
-    'UAV, Umbrella, UnevenBars, UtilityPole, VacuumCleaner, Violin, Wakesurfing, Watch, WaterTower, WateringPot, Well, WellLid, Wheel, Wheelchair, WindTurbine, Windmill, WineGlass, WireWhisk, Yacht'
-)
-class_labels_TR_sorted = _class_labels_TR_sorted.split(', ')
 
 
 class MyData(data.Dataset):
@@ -40,8 +23,6 @@ class MyData(data.Dataset):
         self.load_all_with_parallel = config.load_all_with_parallel
         valid_extensions = ('.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG')
 
-        if self.is_train and config.auxiliary_classification:
-            self.cls_name2id = {_name: _id for _id, _name in enumerate(class_labels_TR_sorted)}
         self.transform_image = transforms.Compose([
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
@@ -73,26 +54,22 @@ class MyData(data.Dataset):
             def load_single(image_path, label_path):
                 _image = path_to_image(image_path, size=self.data_size, color_type='rgb')
                 _label = path_to_image(label_path, size=self.data_size, color_type='gray')
-                _cls = self.cls_name2id[label_path.split('/')[-1].split('#')[3]] if self.is_train and config.auxiliary_classification else -1
-                return _image, _label, _cls
+                return _image, _label
             self.images_loaded, self.labels_loaded = [], []
-            self.class_labels_loaded = []
             if self.load_all_with_parallel:
                 from joblib import Parallel, delayed
                 results = Parallel(n_jobs=8, backend='threading')(
                     delayed(load_single)(img_p, lbl_p)
                     for img_p, lbl_p in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True)
                 )
-                for _image, _label, _cls in results:
+                for _image, _label in results:
                     self.images_loaded.append(_image)
                     self.labels_loaded.append(_label)
-                    self.class_labels_loaded.append(_cls)
             else:
                 for image_path, label_path in tqdm(zip(self.image_paths, self.label_paths), total=len(self.image_paths), dynamic_ncols=True):
-                    _image, _label, _cls = load_single(image_path, label_path)
+                    _image, _label = load_single(image_path, label_path)
                     self.images_loaded.append(_image)
                     self.labels_loaded.append(_label)
-                    self.class_labels_loaded.append(_cls)
 
         self._num_samples = len(self.image_paths)
 
@@ -116,14 +93,12 @@ class MyData(data.Dataset):
         if self.load_all:
             image = self.images_loaded[index]
             label = self.labels_loaded[index]
-            class_label = self.class_labels_loaded[index] if self.is_train and config.auxiliary_classification else -1
         else:
             image = path_to_image(self.image_paths[index], size=self.data_size, color_type='rgb')
             label = path_to_image(self.label_paths[index], size=self.data_size, color_type='gray')
-            class_label = self.cls_name2id[self.label_paths[index].split('/')[-1].split('#')[3]] if self.is_train and config.auxiliary_classification else -1
 
         if self.is_train:
-            if (not config.background_color_synthesis) and getattr(config, 'data_aug_bg_replace_prob', 0) and random.random() < config.data_aug_bg_replace_prob:
+            if (not config.background_color_synthesis) and config.data_aug_bg_replace_prob and random.random() < config.data_aug_bg_replace_prob:
                 bg = self._sample_bg_pil(index, image.size)
                 fg = np.array(image.convert('RGB'), dtype=np.float32)
                 bg_np = np.array(bg, dtype=np.float32)
@@ -175,7 +150,7 @@ class MyData(data.Dataset):
             image, label = self.transform_image(image), self.transform_label(label)
 
         if self.is_train:
-            return image, label, class_label
+            return image, label
         else:
             return image, label, self.label_paths[index]
 
@@ -199,9 +174,8 @@ def custom_collate_fn(batch):
         transforms.ToTensor(),
     ])
 
-    new_batch = [(transform_image(image), transform_label(label), class_label) for image, label, class_label in batch]
-    images, labels, class_labels = zip(*new_batch)
+    new_batch = [(transform_image(image), transform_label(label)) for image, label in batch]
+    images, labels = zip(*new_batch)
     images = data.default_collate(images)
     labels = data.default_collate(labels)
-    class_labels = data.default_collate(class_labels)
-    return images, labels, class_labels
+    return images, labels

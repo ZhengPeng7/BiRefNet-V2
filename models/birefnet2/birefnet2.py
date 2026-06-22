@@ -5,7 +5,6 @@ import torch.nn.functional as F
 from huggingface_hub import PyTorchModelHubMixin
 
 from configs.config import config
-from dataset import class_labels_TR_sorted
 from models.backbones.build_backbone import build_backbone
 from models.modules.decoder_blocks import DEC_BLK_REGISTRY
 from .decoder import Decoder
@@ -27,12 +26,6 @@ class BiRefNet2(
 
         channels = self.config.lateral_channels_in_collection
 
-        if self.config.auxiliary_classification:
-            self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
-            self.cls_head = nn.Sequential(
-                nn.Linear(channels[0], len(class_labels_TR_sorted))
-            )
-
         if self.config.squeeze_block:
             squeeze_cls_name = self.config.squeeze_block.split('_x')[0]
             squeeze_cls = DEC_BLK_REGISTRY[squeeze_cls_name]
@@ -46,20 +39,19 @@ class BiRefNet2(
         self.decoder = Decoder(channels)
 
         if self.config.freeze_bb:
-            # L2c: optionally keep the last N DINOv3 transformer blocks trainable. n=0 → all
-            # bb frozen (byte-identical baseline). Unfrozen blocks get a low LR in model_optim.
+            # Optionally keep the last N DINOv3 transformer blocks trainable. n=0 → all bb frozen
+            # (byte-identical baseline). Unfrozen blocks get a low LR in model_optim.
             n_unfreeze = self.config.unfreeze_bb_last_n
             unfrozen_blocks = set()
             if n_unfreeze > 0:
                 blk_idxs = sorted({int(m.group(1)) for key, _ in self.named_parameters()
                                    for m in [re.search(r'bb\.model\.blocks\.(\d+)\.', key)] if m})
-                unfrozen_blocks = set(blk_idxs[-n_unfreeze:])   # last N blocks → kept trainable
-            bitfit = self.config.unfreeze_bb_mode == 'norm_bias'   # BitFit: only 1-D norm/bias/scale
+                unfrozen_blocks = set(blk_idxs[-n_unfreeze:])   # last N blocks
             for key, value in self.named_parameters():
                 if key.startswith('bb.') and 'refiner.' not in key:
                     m = re.search(r'bb\.model\.blocks\.(\d+)\.', key)
-                    if m and int(m.group(1)) in unfrozen_blocks and (not bitfit or value.ndim == 1):
-                        continue  # unfrozen block: full params, or (BitFit) only 1-D params
+                    if m and int(m.group(1)) in unfrozen_blocks:
+                        continue  # unfrozen block: all params trainable
                     value.requires_grad = False
 
     def forward_enc(self, x):
@@ -67,8 +59,7 @@ class BiRefNet2(
             x1 = self.bb.conv1(x); x2 = self.bb.conv2(x1); x3 = self.bb.conv3(x2); x4 = self.bb.conv4(x3)
         else:
             x1, x2, x3, x4 = self.bb(x)
-        class_preds = self.cls_head(self.avgpool(x4).view(x4.shape[0], -1)) if self.training and self.config.auxiliary_classification else None
-        return (x1, x2, x3, x4), class_preds
+        return x1, x2, x3, x4
 
     @staticmethod
     def _resize_to(t, size_wh):
@@ -85,7 +76,7 @@ class BiRefNet2(
         x_bb = self._resize_to(x, cfg.size)
         x_ir = self._resize_to(x, cfg.ir_size)
 
-        (x1, x2, x3, x4), class_preds = self.forward_enc(x_bb)
+        x1, x2, x3, x4 = self.forward_enc(x_bb)
 
         if cfg.squeeze_block:
             x4 = self.squeeze_module(x4)
@@ -105,12 +96,7 @@ class BiRefNet2(
                 scaled_preds, or_auxes = decoder_out
             else:
                 scaled_preds, or_auxes = decoder_out, None
-            if self.config.scf:
-                scf_feat = x4 if self.config.scf_feat == 'x4' else x2   # x4=block23 (inside unfreeze region) for nodetach
-                bb_feat = scf_feat.detach() if self.config.scf_detach else scf_feat
-            else:
-                bb_feat = None
-            return [scaled_preds, [class_preds], bb_feat, or_auxes]
+            return [scaled_preds, or_auxes]
         return decoder_out
 
     def complexity(self, input_size=None, verbose=True):

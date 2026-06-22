@@ -117,15 +117,6 @@ class Decoder(nn.Module):
         in_ch_out = dec_blk_out_channels[3] + (ipt_blk_out_channels[4] if self.config.dec_ipt else 0)
         self.conv_out1 = nn.Sequential(nn.Conv2d(in_ch_out, 1, 1, 1, 0))
 
-        if self.config.hf_detail['enable']:
-            hfc = self.config.hf_detail['channels']
-            self.hf_branch = nn.Sequential(
-                nn.Conv2d(3, hfc, 3, 1, 1), nn.GELU(),
-                nn.Conv2d(hfc, hfc, 3, 1, 1), nn.GELU(),
-                nn.Conv2d(hfc, 1, 1, 1, 0),
-            )
-            self.hf_gate = nn.Parameter(torch.zeros(1))
-
         if self.config.ms_supervision:
             self.conv_ms_spvns = nn.ModuleList([
                 nn.Conv2d(dec_blk_out_channels[i], 1, 1, 1, 0)
@@ -203,10 +194,6 @@ class Decoder(nn.Module):
             curr_output = torch.cat((curr_output, inward_ref), 1)
 
         p1_out = self.conv_out1(curr_output)
-
-        if self.config.hf_detail['enable']:
-            # x = features[0] (ir-size input image), same resolution as p1_out
-            p1_out = p1_out + self.hf_gate * self.hf_branch(x)
 
         if self.or_module is not None:
             p1_out, aux = self.or_module.forward_final(p1_out, or_ctx, self.training)

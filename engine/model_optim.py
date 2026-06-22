@@ -28,7 +28,7 @@ def init_models_optimizers(train_loader, args, device):
         # torch==2.9.x has a warning of legacy deprecation on this, but fixed in 2.10.0.
         torch.set_float32_matmul_precision('high')
 
-    # Param groups: ONLY when L2c unfreezes backbone blocks (config.unfreeze_bb_last_n > 0 — the
+    # Param groups: ONLY when the backbone has unfrozen blocks (config.unfreeze_bb_last_n > 0 — the
     # config forces it to 0 unless the backbone is frozen) do we split a low-LR group for the
     # unfrozen blocks (config.bb_lr_mult), so fine-tuning pretrained DINOv3 doesn't wreck it.
     # Otherwise a single group == previous behavior (byte-identical). is_bb strips torch.compile's
