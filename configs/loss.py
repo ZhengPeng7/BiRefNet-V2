@@ -3,10 +3,6 @@ class ConfigLoss:
         # SCF loss removed 2026-06-21: no robust gain across frozen/unfreeze waves (DINOv3 cosine
         # affinity cannot separate leakage from FG); diagnostic tools kept under tools/.
 
-        # WBCE global hyperparameters (used whenever 'wbce' appears in any loss dict below).
-        self.wbce_sigma_px = 30
-        self.wbce_clip_px = 50
-
         # OR loss lives in its strategy config (e.g. config.or_gradient['loss'], configs/model.py).
 
         # Pixel-level loss weights. Ablation 2026-04: OT/BoundaryClosure/Structure/Contour/Dice/

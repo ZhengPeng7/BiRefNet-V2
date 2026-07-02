@@ -6,7 +6,7 @@ import torch
 from torch.utils.tensorboard import SummaryWriter
 
 from engine import get_accelerator, init_data_loaders, init_models_optimizers, Trainer
-from utils import Logger, set_seed, pytorch_version_tuple
+from utils import Logger, set_seed, pytorch_version_tuple, enable_profiling
 from configs.config import config
 
 
@@ -65,6 +65,8 @@ def main():
         args=args,
         tb_writer=tb_writer,
     )
+    if config.profile_training:
+        enable_profiling(trainer, accelerator, args.logger)
 
     for epoch in range(config.epoch_st, args.epochs+1):
         trainer.train_epoch(epoch)

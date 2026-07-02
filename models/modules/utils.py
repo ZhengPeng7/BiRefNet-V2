@@ -41,13 +41,6 @@ def get_patch_channels(in_channels, ks_h, ks_w, overlap=0):
     return in_channels * (ks_h + 2 * overlap_h) * (ks_w + 2 * overlap_w)
 
 
-def patches2image(patches, ks_h=2, ks_w=2, patch_ref=None, transformation='b (c hg wg) h w -> b c (h hg) (w wg)'):
-    if patch_ref is not None:
-        ks_h, ks_w = patch_ref.shape[-2] // patches[0].shape[-2], patch_ref.shape[-1] // patches[0].shape[-1]
-    image = rearrange(patches, transformation, hg=ks_h, wg=ks_w)
-    return image
-
-
 def build_act_layer(act_layer):
     """Build activation layer by name. Add new activations here as needed."""
     activations = {

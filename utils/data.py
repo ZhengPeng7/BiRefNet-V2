@@ -3,41 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
 from PIL import Image
 import cv2
-import torch
-import torch.nn.functional as F
 from torchvision.transforms import ToPILImage
-
-
-@torch.no_grad()
-def compute_dt_chebyshev_px(gts_bin, clip_px):
-    """GPU-native unsigned Chebyshev distance-to-boundary (in pixels, clipped).
-
-    Input: gts_bin (B, 1, H, W) float in {0, 1}.
-    Returns: dt (B, 1, H, W) float in [0, clip_px] — same device/dtype as input.
-
-    Algorithm: iterative 3×3 erosion (inside) + dilation (outside); at iter i the
-    pixels that just flipped are at Chebyshev distance i from the boundary. Pixels
-    still unflipped after clip_px iters are saturated at clip_px.
-
-    Compile-friendly: fixed-length loop, pure tensor ops, no scipy/numpy/CPU.
-    """
-    dt_in = torch.zeros_like(gts_bin)
-    current = gts_bin
-    for i in range(1, clip_px + 1):
-        eroded = -F.max_pool2d(-current, 3, 1, 1)
-        dt_in = dt_in + (current - eroded) * float(i)
-        current = eroded
-    dt_in = dt_in + current * float(clip_px)
-
-    dt_out = torch.zeros_like(gts_bin)
-    current = gts_bin
-    for i in range(1, clip_px + 1):
-        dilated = F.max_pool2d(current, 3, 1, 1)
-        dt_out = dt_out + (dilated - current) * float(i)
-        current = dilated
-    dt_out = dt_out + (1.0 - current) * float(clip_px)
-
-    return dt_in + dt_out
 
 
 def path_to_image(path, size=(1024, 1024), color_type='rgb'):

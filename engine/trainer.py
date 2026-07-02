@@ -57,8 +57,6 @@ class Trainer:
             loss_dict = self._train_batch(batch)
 
             current_step = epoch * len(self.train_loader) + batch_idx
-            self.pix_loss.step(current_step, self.args.epochs * len(self.train_loader))
-
             if self.accelerator.is_main_process and self.tb_writer:
                 self.tb_writer.add_scalar('Hyper-Params/lr', self.optimizer.param_groups[0]['lr'], current_step)
             self.lr_scheduler.step()

@@ -8,6 +8,9 @@ class ConfigMisc:
         # instead of returning them to the kernel (metric kernels churn many per large image).
         # ~1.9x faster, byte-identical metrics; costs held RSS (~12GB @ 8 workers). False = stock glibc.
         self.eval_malloc_tuning = True
+        # Dev tool: wrap Trainer with PerformanceProfiler (utils/logger.py). Off by default
+        # (byte-identical); enable via scripts/profile_train.sh which sets PROFILE_TRAINING=1.
+        self.profile_training = os.environ.get('PROFILE_TRAINING', '0') == '1'
         self.device = [0, 'cpu'][0]     # .to(0) == .to('cuda:0')
         self.batch_size_valid = 1
         self.rand_seed = 7
