@@ -21,11 +21,9 @@ _DEFAULT_SCALAR = np.float64(-1)
 _DEFAULT_CURVE = {'curve': np.array([_DEFAULT_SCALAR]), 'adp': _DEFAULT_SCALAR}
 _DEFAULT_CURVE_NO_ADP = {'curve': np.array([_DEFAULT_SCALAR])}
 
-# Segmentation metrics whose `step` begins with the identical `_prepare_data(pred, gt)`.
-# process_metrics_single computes that prep ONCE per image and passes it to all of them
-# (byte-identical to each recomputing it, since _prepare_data is pure and no metric mutates
-# the prepared arrays in place) — avoids 4x redundant float64 normalization of large maps.
-# Matting metrics (different prep, plus RAW-gt transition masks), MBA (raw) and HCE are excluded.
+# Metrics sharing the identical, pure `_prepare_data(pred, gt)`: computed ONCE per image and
+# passed to all (byte-identical, avoids 4x redundant float64 normalization of large maps).
+# Matting metrics (different prep), MBA (raw) and HCE are excluded.
 _SEG_PREP_KEYS = frozenset({'F', 'MAE', 'S', 'E', 'WF', 'MSE', 'Dice', 'IoU', 'BIoU'})
 
 
@@ -180,13 +178,8 @@ def _apply_malloc_tuning():
 
 def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 'BIoU', 'MSE', 'HCE', 'Dice', 'IoU'], verbose=False, num_workers=8):
     _apply_malloc_tuning()  # in parent, before any ProcessPool fork (workers inherit)
-    # Note: when several models share the same testset (typical "rank checkpoints"
-    # workflow), `gt_paths` is re-loaded from disk on every call. We deliberately do
-    # NOT cache GT across calls: on DIS-VD/-TE the GT load is ~7s while the metric
-    # compute (post-ProcessPool) is ~270s, so the redundant IO is ~2-3% of total
-    # wall-clock. Caching would require either a stateful evaluator session or shared
-    # memory plumbing across ProcessPool workers — complexity that the marginal
-    # speedup does not justify.
+    # GT is deliberately re-loaded per call (no cross-call cache): load ~7s vs ~270s metric
+    # compute on DIS-VD/-TE; caching would need a stateful session / shared-memory plumbing.
     start_time = time.time()
 
     measures = _create_measures(metrics)

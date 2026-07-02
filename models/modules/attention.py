@@ -166,38 +166,48 @@ class BoundaryAwareTransformerBlock(nn.Module):
 class DualBranchDISBlock(nn.Module):
     def __init__(self, dim, num_heads=8, mlp_ratio=2.):
         super().__init__()
-        self.boundary_branch = nn.Sequential(
-            nn.Conv2d(dim, dim, 3, 1, 1, groups=dim, bias=False),
-            build_norm_layer(dim, config.norm),
-            build_act_layer(config.act),
-            nn.Conv2d(dim, dim, 3, 1, 1, groups=dim, bias=False),
-            build_norm_layer(dim, config.norm),
-        )
+        # Branch ablation (Table 3): default both True = byte-identical dual branch.
+        self.use_boundary = getattr(config, 'dual_branch_use_boundary', True)
+        self.use_context = getattr(config, 'dual_branch_use_context', True)
 
-        TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
-        depth = getattr(config, 'transformer_depth', 1)
-        self.context_branch = nn.Sequential(*[
-            TransformerBlockClass(
-                dim=dim,
-                num_heads=num_heads,
-                mlp_ratio=mlp_ratio,
-            ) for _ in range(depth)
-        ])
+        if self.use_boundary:
+            self.boundary_branch = nn.Sequential(
+                nn.Conv2d(dim, dim, 3, 1, 1, groups=dim, bias=False),
+                build_norm_layer(dim, config.norm),
+                build_act_layer(config.act),
+                nn.Conv2d(dim, dim, 3, 1, 1, groups=dim, bias=False),
+                build_norm_layer(dim, config.norm),
+            )
 
-        self.fusion_gate = nn.Sequential(
-            nn.Conv2d(dim * 2, dim, 1, 1, 0),
-            nn.Sigmoid(),
-        )
-        self.fusion_proj = nn.Conv2d(dim * 2, dim, 1, 1, 0)
+        if self.use_context:
+            TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
+            depth = getattr(config, 'transformer_depth', 1)
+            self.context_branch = nn.Sequential(*[
+                TransformerBlockClass(
+                    dim=dim,
+                    num_heads=num_heads,
+                    mlp_ratio=mlp_ratio,
+                ) for _ in range(depth)
+            ])
+
+        if self.use_boundary and self.use_context:
+            self.fusion_gate = nn.Sequential(
+                nn.Conv2d(dim * 2, dim, 1, 1, 0),
+                nn.Sigmoid(),
+            )
+            self.fusion_proj = nn.Conv2d(dim * 2, dim, 1, 1, 0)
 
     def forward(self, x):
-        boundary_feat = self.boundary_branch(x)
-        context_feat = self.context_branch(x)
-
-        concat = torch.cat([boundary_feat, context_feat], dim=1)
-        gate = self.fusion_gate(concat)
-        fused = self.fusion_proj(concat)
-        return gate * boundary_feat + (1 - gate) * context_feat + fused * 0.1
+        if self.use_boundary and self.use_context:
+            boundary_feat = self.boundary_branch(x)
+            context_feat = self.context_branch(x)
+            concat = torch.cat([boundary_feat, context_feat], dim=1)
+            gate = self.fusion_gate(concat)
+            fused = self.fusion_proj(concat)
+            return gate * boundary_feat + (1 - gate) * context_feat + fused * 0.1
+        if self.use_boundary:
+            return self.boundary_branch(x)
+        return self.context_branch(x)
 
 
 # Name → class registry (config.transformer_block selects by string).

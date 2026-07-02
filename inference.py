@@ -76,12 +76,9 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
 
 
 def main(args):
-    # Accelerator handles single-process and multi-process launches identically:
-    # - direct `python inference.py` (no torchrun): num_processes=1, no NCCL init, no-op prepare
-    # - `torchrun --nproc_per_node=N inference.py`: each rank gets a DistributedSampler shard
-    # even_batches=False is critical for inference: skip the default duplicate-sample padding
-    # that DistributedSampler does to equalize batch counts across ranks (needed only for
-    # gradient sync during training). Without it, two ranks could write the same output file.
+    # Accelerator handles plain `python` and torchrun launches identically. even_batches=False
+    # is critical: it disables DistributedSampler's duplicate-sample padding (a training-only
+    # need) — with padding, two ranks could write the same output file.
     accelerator = Accelerator(dataloader_config=DataLoaderConfiguration(even_batches=False))
     device = accelerator.device
 

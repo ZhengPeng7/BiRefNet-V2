@@ -37,11 +37,14 @@ class BaseOR(nn.Module, ABC):
         """
         return feat, None
 
-    def forward_final(self, pred_logit, ctx, training):
+    def forward_final(self, pred_logit, ctx, training, image=None):
         """Final-pred hook on the full-resolution output (p1_out, before sigmoid).
 
+        `image` is the decoder's input image (x_ir, available at train AND inference) — for
+        image-guided strategies that snap the boundary to source detail.
+
         Default: no-op. Override when the strategy acts on the final prediction
-        (e.g. clDice / Topology / CLIP FG — where resolution / end-to-end semantics matter).
+        (e.g. flood / enclosure refinement — where the full-resolution output matters).
         Returns (refined_pred_logit, aux_or_None). Collected aux dicts should tag origin='final'.
         """
         return pred_logit, None

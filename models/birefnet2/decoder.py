@@ -196,7 +196,7 @@ class Decoder(nn.Module):
         p1_out = self.conv_out1(curr_output)
 
         if self.or_module is not None:
-            p1_out, aux = self.or_module.forward_final(p1_out, or_ctx, self.training)
+            p1_out, aux = self.or_module.forward_final(p1_out, or_ctx, self.training, image=x)
             if aux is not None:
                 collected_or_auxes.append(aux)
 

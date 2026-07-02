@@ -1,22 +1,21 @@
 """Outward Reference (OR) strategies.
 
-OR complements InwardReferenceModule (IR) on the output side: while IR injects
-HR image info into the decoder to improve prediction quality, OR operates on
-prediction-vs-GT (optionally with image semantics) to either refine the
-prediction's structural properties (binarization, connectivity, closure, mesh
-clarity) or enforce semantic consistency.
+IR injects HR image info into the decoder; OR complements it on the output side,
+refining structural properties of the prediction (edges, holes, enclosure).
 
-Package is named `outward_ref` (not `or`) because `or` is a Python keyword and
-would break `from ..or import ...`. The user-facing name remains "OR".
-
-Add a new strategy by implementing BaseOR and registering it in OR_REGISTRY.
+Package named `outward_ref` because `or` is a Python keyword. Add a strategy by
+implementing BaseOR and registering it in OR_REGISTRY.
 """
 from .base import BaseOR
 from .gradient import GradientOR
+from .flood import FloodReachOR
+from .encirclement import EncirclementOR
 
 
 OR_REGISTRY = {
     'gradient': GradientOR,
+    'flood': FloodReachOR,
+    'encircle': EncirclementOR,
 }
 
 
@@ -28,4 +27,4 @@ def build_or(name, **kwargs):
     return OR_REGISTRY[name](**kwargs)
 
 
-__all__ = ['BaseOR', 'GradientOR', 'OR_REGISTRY', 'build_or']
+__all__ = ['BaseOR', 'GradientOR', 'FloodReachOR', 'EncirclementOR', 'OR_REGISTRY', 'build_or']

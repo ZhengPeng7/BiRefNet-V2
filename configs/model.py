@@ -5,20 +5,37 @@ class ConfigModel:
     def __init__(self, base) -> None:
         self.ms_supervision = True
 
-        # Outward Reference (OR) strategy selector.
-        #   None       → OR disabled (IR-only; breaks Bi-Reference naming, for ablation)
-        #   'gradient' → edge/gradient aux supervision + optional feature injection (current baseline)
-        # Add a new strategy: implement BaseOR, register in models/outward_ref/__init__.py,
-        # extend the list below, and add a per-strategy dict.
-        self.out_ref = [None, 'gradient'][1] if self.ms_supervision else None
+        # Outward Reference (OR) strategy selector. Default 'gradient' (locked 2026-07: best-ckpt
+        # top1 across waves; flood/encircle tie within noise; refine/levelset tested worse, removed).
+        #   None       -> OR disabled (IR-only, for ablation)
+        #   'gradient' -> edge-map aux supervision + multiplicative feature injection [default]
+        #   'flood'    -> border-seeded flood-fill; reachable-bg vs enclosed-bg (hole) injection
+        #   'encircle' -> directional outward-ray enclosure field, injected + deep-supervised
+        # New strategy: implement BaseOR, register in models/outward_ref/__init__.py, add a dict below.
+        self.out_ref = [None, 'gradient', 'flood', 'encircle'][1] if self.ms_supervision else None
 
         if self.out_ref == 'gradient':
             self.or_gradient = {
-                'supervision_type': 'gt_mpl',  # im_lap | im_sob | gt_mpl | gt_lap | gt_sob
-                'boundary_aware': True,        # add boundary_conv branch + fusion
-                'inject': True,                # features * (1 + sigmoid(attn)); False → pure aux head
+                # Aux target: gt_mpl | im_lap | im_lap_bilateral (default: texture-suppressed, GT-free)
+                'supervision_type': 'im_lap_bilateral',
+                'bilateral_sigma': 0.1,        # bilateral sigma_color; smaller = stronger texture suppression
+                'feature_block': 'sepconv',    # 'sepconv' (depthwise-separable, default) | 'twobranch' (legacy, ablation)
+                'inject': True,                # gate decoder features with the edge signal; False = pure aux head
                 'hidden_channels': 16,
                 'loss': {'bce': 1.0},
+            }
+        elif self.out_ref == 'flood':
+            self.or_flood = {
+                'flood_res': 64,               # geodesic flood resolution cap (cost-bounded)
+                'K': 64,                        # flood iterations (>= flood_res guarantees fill)
+                'hidden_channels': 16,
+            }                                   # pure injection (round-2: aux supervision hurt flood)
+        elif self.out_ref == 'encircle':
+            self.or_encircle = {
+                'enc_res': 128,                # enclosure-field resolution cap
+                'n_steps': 6,                   # outward-ray window = 2**n_steps
+                'hidden_channels': 16,
+                'loss': {'bce': 1.0},           # deep-supervise enclosure vs GT enclosure field
             }
 
         self.dec_ipt = True
@@ -65,9 +82,14 @@ class ConfigModel:
             ][0]
             # Ablation (2026-04, exps-final_ablation/): transformer_depth=2 (.922) removed — no gain over depth=1.
             self.transformer_depth = 1
-        # Ablation (2026-04, exps-final_ablation/): BN (.893 collapsed), GN (.215 failed), ReLU (.922), SiLU (.923) removed.
-        self.norm = ['LN'][0]
-        self.act = ['GELU'][0]
+            # DualBranch branch ablation (Table 3, exps_now/ablation/): default both True = byte-identical.
+            #   single-branch cells set one False to isolate the local (boundary) vs global (context) branch.
+            self.dual_branch_use_boundary = True   # local depthwise-conv branch
+            self.dual_branch_use_context = True    # global Transformer branch
+        # norm/act: default LN/GELU. BN/ReLU are ablation-only (Table 2 modern-baseline breakdown);
+        #   historical: GN (.215 failed), SiLU (.923) stay removed. Re-collapse after the ablation group.
+        self.norm = ['LN', 'BN'][0]
+        self.act = ['GELU', 'ReLU'][0]
 
         # Backbone settings
         self.bb = [
@@ -83,16 +105,24 @@ class ConfigModel:
             'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',     # 41.5M+85.6M, 26.8M+28.7M, 26.8M+21.6M,
         ][13]
         self.freeze_bb = 'dino_v3' in self.bb
-        # Backbone unfreeze: keep the last N transformer blocks trainable at a low LR (bb_lr_mult).
-        # Default 6 = the last full DINOv3-L encoder stage (blocks 18-23) — the validated optimum
-        # (DIS5K 3-seed: full-unfreeze last-1-stage beats BitFit / deeper(崩) / shallower). 0 = fully frozen.
-        self.unfreeze_bb_last_n = 6
-        self.bb_lr_mult = 0.05      # LR mult for the unfrozen backbone blocks (consumed by model_optim);
-                                    # validated optimum (DIS5K 3-seed sweep: 0.05 > 0.03/0.01/0.10).
-        # Config-level guard: unfreeze is meaningless without a frozen backbone → force the knobs
-        # inert when freeze_bb is False (so a non-frozen backbone trains wholly at the full LR).
-        if not self.freeze_bb:
-            self.unfreeze_bb_last_n, self.bb_lr_mult = 0, None
+        # Unfreeze the last K DINOv3 *semantic stages* (size-adaptive), not a fixed block count.
+        # Stage boundaries come from each variant's out_indices (mirrored below, no timm import);
+        # the derived unfreeze_bb_last_n block count is what birefnet2.py / model_optim.py consume.
+        # K=1 = validated optimum (DINOv3-L: blocks 18-23; beats BitFit / deeper / shallower). 0 = frozen.
+        self.unfreeze_bb_last_stages = 1
+        self.bb_lr_mult = 0.05      # LR mult for unfrozen bb blocks (3-seed sweep: 0.05 > 0.10/0.03/0.01)
+        dino_v3_to_out_indices = {
+            'dino_v3_s': (3, 5, 7, 11), 'dino_v3_s_plus': (3, 5, 7, 11), 'dino_v3_b': (3, 5, 7, 11),
+            'dino_v3_l': (5, 11, 17, 23), 'dino_v3_h_plus': (7, 15, 23, 31), 'dino_v3_7b': (9, 19, 29, 39),
+        }
+        if self.freeze_bb and self.unfreeze_bb_last_stages > 0:
+            out_indices = dino_v3_to_out_indices[self.bb]
+            stage_block_counts = [out_indices[0] + 1] + \
+                [out_indices[i] - out_indices[i - 1] for i in range(1, len(out_indices))]
+            self.unfreeze_bb_last_n = sum(stage_block_counts[-self.unfreeze_bb_last_stages:])
+        else:
+            # non-dino backbone (trains wholly at full LR) or stages=0 → no low-LR unfreeze group
+            self.unfreeze_bb_last_stages, self.unfreeze_bb_last_n, self.bb_lr_mult = 0, 0, None
 
         self.lateral_channels_in_collection = {
             'vgg16': [512, 512, 256, 128], 'vgg16bn': [512, 512, 256, 128], 'resnet50': [2048, 1024, 512, 256],

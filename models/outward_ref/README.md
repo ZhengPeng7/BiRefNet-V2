@@ -10,17 +10,24 @@ prediction × original image — to supply complementary supervision / refinemen
 | Index in `out_ref` list | Name | File | Hook |
 |------|------|------|------|
 | 0 | `None` | — | — (OR disabled; breaks "Bi", ablation only) |
-| 1 | `gradient` | `gradient.py` | `forward_stage` (×3) — current baseline |
+| 1 | `gradient` | `gradient.py` | `forward_stage` (×3) — GT morphological-gradient aux + SE injection (v1-style) |
+| 2 | `flood` | `flood.py` | `forward_stage`+`forward_final` — border-seeded reachable-vs-enclosed bg, pure injection |
+| 3 | `encircle` | `encirclement.py` | `forward_stage`+`forward_final` — 8-dir enclosure field, inject + deep-supervise — **DEFAULT** |
 
-`gradient` is the original edge/morphological-gradient aux supervision with
-optional multiplicative feature injection.
+`encircle` is the default (round-2 winner, `logs/or_round2-DIS5K*.log`): the most genuinely
+"outward" instantiation (an 8-direction outward-ray enclosure field), lightest, nominally best on
+DIS5K. `flood` is its complementary geodesic-reachability variant (pure injection — round-2 found
+aux supervision hurt flood). `gradient` is the original v1-style edge/morphological-gradient aux
+supervision + multiplicative injection (heaviest). Strategies/sub-modes that lost (surround,
+topology, gradient label/inject/supervision variants, flood/encircle stage_inject/aux toggles)
+were removed 2026-06-24.
 
 ## How to switch strategy
 
 Edit `configs/model.py`:
 
 ```python
-self.out_ref = [None, 'gradient'][N]
+self.out_ref = [None, 'gradient', 'flood', 'encircle'][N]
 ```
 
 Per-strategy knobs live in `configs/model.py :: self.or_<name>`.
