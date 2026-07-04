@@ -6,7 +6,9 @@ from .utils import build_norm_layer, build_act_layer
 from configs.config import config
 
 
-class SemanticallyGuidedGate1(nn.Module):
+class SemanticallyGuidedGateConv(nn.Module):
+    """Convolutional SGG: fuses semantic + detail via 1x1 + 3x3 depthwise-separable convs into a
+    sigmoid gate. Purely local, cheap at any resolution (used at stage 4 where attention OOMs)."""
     def __init__(self, semantic_channels, high_freq_channels):
         super().__init__()
 
@@ -106,8 +108,9 @@ class SimpleConvs(nn.Module):
         return self.blocks(x)
 
 
-class SemanticallyGuidedGateAttnEfficient(nn.Module):
-    """Window-based cross-attention SGG: O(N*W^2) complexity, works at all stages."""
+class SemanticallyGuidedGateWindowAttn(nn.Module):
+    """Window cross-attention SGG: detail queries semantic (key/value) per 16x16 window, O(N*W^2).
+    Cheap at low res; window attention memory grows with resolution (stage 4 OOMs -> Conv gate there)."""
     def __init__(self, semantic_channels, high_freq_channels):
         super().__init__()
         self.window_size = getattr(config, 'sgg_window_size', 16)
@@ -136,12 +139,21 @@ class SemanticallyGuidedGateAttnEfficient(nn.Module):
         nn.init.normal_(self.gate_proj.weight, std=0.001)
         nn.init.zeros_(self.out_proj.weight)
 
+    def _sdpa(self, q, k, v):
+        # q/k/v arrive in fp32 (the q/kv-proj LayerNorm is autocast-promoted); fp32 forces SDPA onto
+        # the math backend, which materializes the full score matrix. Cast to the autocast dtype so
+        # the flash / memory-efficient backend runs (no materialization).
+        if torch.is_autocast_enabled('cuda'):
+            dt = torch.get_autocast_dtype('cuda')
+            q, k, v = q.to(dt), k.to(dt), v.to(dt)
+        return F.scaled_dot_product_attention(q, k, v)
+
     def _attention(self, q, kv, B, H, W):
         N = H * W
         q = q.flatten(2).reshape(B, self.num_heads, self.head_dim, N).transpose(2, 3)
         kv = kv.flatten(2).reshape(B, 2, self.num_heads, self.head_dim, N).permute(1, 0, 2, 4, 3)
         k, v = kv.unbind(0)
-        attn_out = F.scaled_dot_product_attention(q, k, v)
+        attn_out = self._sdpa(q, k, v)
         return attn_out.transpose(2, 3).reshape(B, self.attn_dim, H, W)
 
     def _window_attention(self, q, kv, B, H, W):
@@ -162,7 +174,7 @@ class SemanticallyGuidedGateAttnEfficient(nn.Module):
         q = q.reshape(Bw, self.num_heads, self.head_dim, N_win).transpose(2, 3)
         kv = kv.reshape(Bw, 2, self.num_heads, self.head_dim, N_win).permute(1, 0, 2, 4, 3)
         k, v = kv.unbind(0)
-        attn_out = F.scaled_dot_product_attention(q, k, v)
+        attn_out = self._sdpa(q, k, v)
 
         attn_out = attn_out.transpose(2, 3).reshape(Bw, self.attn_dim, ws, ws)
         attn_out = attn_out.view(B, nH, nW, self.attn_dim, ws, ws).permute(0, 3, 1, 4, 2, 5).contiguous().view(B, self.attn_dim, Hp, Wp)
@@ -203,8 +215,8 @@ class BasicLatBlk(nn.Module):
 # Name → class registries (config selects by string; replaces eval() so IDEs can
 # resolve references and there is no arbitrary-code-execution surface).
 SGG_REGISTRY = {
-    'SemanticallyGuidedGate1': SemanticallyGuidedGate1,
-    'SemanticallyGuidedGateAttnEfficient': SemanticallyGuidedGateAttnEfficient,
+    'SemanticallyGuidedGateConv': SemanticallyGuidedGateConv,
+    'SemanticallyGuidedGateWindowAttn': SemanticallyGuidedGateWindowAttn,
 }
 
 LAT_BLK_REGISTRY = {

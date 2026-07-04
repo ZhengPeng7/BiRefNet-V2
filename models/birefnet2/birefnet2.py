@@ -30,7 +30,7 @@ class BiRefNet2(
             squeeze_cls_name = self.config.squeeze_block.split('_x')[0]
             squeeze_cls = DEC_BLK_REGISTRY[squeeze_cls_name]
             squeeze_num = int(self.config.squeeze_block.split('_x')[1])
-            kwargs = {'aspp': True} if squeeze_cls_name in ('BasicDecBlk', 'ResBlk') else {}
+            kwargs = {'aspp': True} if squeeze_cls_name == 'BasicDecBlk' else {}
             self.squeeze_module = nn.Sequential(*[
                 squeeze_cls(channels[0], channels[0], **kwargs)
                 for _ in range(squeeze_num)

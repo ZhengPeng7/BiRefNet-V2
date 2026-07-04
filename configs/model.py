@@ -47,45 +47,44 @@ class ConfigModel:
         self.inward_ref_channels = [96, 96, 96, 96, 96] if self.dec_ipt else None
         self.use_SGG = self.dec_ipt
 
-        # Semantically Guided Gate type (for InwardReferenceModule)
-        # Ablation (2026-04, exps-final_ablation/): Gate0 (.920), Gate2 (.921), GateAttn (.924 but O(N²)) removed.
+        # Semantically Guided Gate type (for InwardReferenceModule). Hybrid locked (sgg_uniform wave
+        # 2026-07): GateAttnEfficient at stages 0-3 + Gate1 at stage 4. Removed: Gate0/Gate2/GateAttn
+        # (2026-04) and GateLowRes/Proto/FGBG (sgg_uniform, all -2.5~3.9m).
         self.sgg_blk = [
-            'SemanticallyGuidedGate1',              # 0: efficient dual-path with channel squeeze
-            'SemanticallyGuidedGateAttnEfficient',  # 1: window cross-attention, fixed ws (O(N*W^2))
+            'SemanticallyGuidedGateConv',              # 0: lightweight dual-path conv gate (used at stage 4)
+            'SemanticallyGuidedGateWindowAttn',  # 1: window cross-attention (default, stages 0-3)
         ][1] if self.use_SGG else None
-        if self.sgg_blk == 'SemanticallyGuidedGateAttnEfficient':
+        if self.sgg_blk == 'SemanticallyGuidedGateWindowAttn':
             self.sgg_window_size = 16           # fixed window size
         if self.sgg_blk and 'Attn' in self.sgg_blk:
-            # Stage 4 (1024x1024): all Attn variants fallback to Gate1 (validated: gate1s4 > efficient at stage 4).
-            self.sgg_blk_stage4 = 'SemanticallyGuidedGate1'
+            # Resolution-adaptive: window attention at stage 4 (1024x1024) is infeasible (all-Efficient
+            # OOMs >20GB vs 3.3GB hybrid), so fall back to the light Gate1 there. Not a mere tweak.
+            self.sgg_blk_stage4 = 'SemanticallyGuidedGateConv'
 
         # Ablation (2026-04, exps-final_ablation/): cxt_num=3 (.922), mul_scl_ipt='add' (.923) removed — no gain.
 
-        # Decoder block type. BasicDecBlk/ResBlk = v1-style ablation baselines; DualBranch = v2 default.
-        # Ablation (2026-06): BasicDecBlkDualBranch_MultiScale / _Full removed — their _x1 squeeze
-        #   variants tested .919-.922 (< baseline) in 2026-04; dec_blk-level versions never adopted.
+        # Decoder block class. DualBranch = default (dec_blk wave 2026-07). BasicDecBlk = plain-conv
+        #   ablation (DualBranch off; also the squeeze_block class). ResBlk / MultiScale / Full removed.
         self.dec_blk = [
-            'BasicDecBlk',                        # 0: conv only
-            'ResBlk',                             # 1: pre-act residual
-            'BasicDecBlkDualBranch',              # 2: dual-branch
-        ][2]
+            'BasicDecBlkDualBranch',              # 0: dual-branch (default)
+            'BasicDecBlk',                        # 1: plain conv (ablation: DualBranch off)
+        ][0]
 
-        # Ablation (2026-04, exps-final_ablation/): ResBlk_x4 (.922), ASPP_x3 (.919),
-        #   DualBranch_x1 (.922), DualBranch_Full_x1 (.919), MultiScale_x1 removed — all ≤ baseline .926.
         self.squeeze_block = [
             '',                                     # 0: no squeeze
             'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
         ][1]
         if 'DualBranch' in self.dec_blk or 'DualBranch' in self.squeeze_block:
+            # DualBranch context branch. LKABlock = default (dec_blk wave: ties attention at −21% MACs);
+            #   BoundaryAwareTransformerBlock (O(N²)) retained as fallback / ablation.
             self.transformer_block = [
-                'BoundaryAwareTransformerBlock',      # 0: boundary-aware attention
+                'LKABlock',                           # 0: large-kernel depthwise attention (O(N), default)
+                'BoundaryAwareTransformerBlock',      # 1: boundary-aware self-attention (O(N²), fallback)
             ][0]
-            # Ablation (2026-04, exps-final_ablation/): transformer_depth=2 (.922) removed — no gain over depth=1.
-            self.transformer_depth = 1
-            # DualBranch branch ablation (Table 3, exps_now/ablation/): default both True = byte-identical.
-            #   single-branch cells set one False to isolate the local (boundary) vs global (context) branch.
+            # DualBranch branch ablation (Table 3): default both True. Single-branch cells set one False
+            #   to isolate the local (boundary) vs global (context) branch.
             self.dual_branch_use_boundary = True   # local depthwise-conv branch
-            self.dual_branch_use_context = True    # global Transformer branch
+            self.dual_branch_use_context = True    # global context branch (LKA / attention)
         # norm/act: default LN/GELU. BN/ReLU are ablation-only (Table 2 modern-baseline breakdown);
         #   historical: GN (.215 failed), SiLU (.923) stay removed. Re-collapse after the ablation group.
         self.norm = ['LN', 'BN'][0]

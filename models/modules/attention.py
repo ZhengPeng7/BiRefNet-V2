@@ -163,10 +163,42 @@ class BoundaryAwareTransformerBlock(nn.Module):
         return x + combined
 
 
+class LargeKernelAttention(nn.Module):
+    """VAN-style LKA: DW 5x5 + DW 7x7 (dilation 3) + PW 1x1 -> multiplicative attention. O(N), ERF 23."""
+    def __init__(self, dim):
+        super().__init__()
+        self.dw = nn.Conv2d(dim, dim, 5, 1, 2, groups=dim)
+        self.dw_dilated = nn.Conv2d(dim, dim, 7, 1, 9, groups=dim, dilation=3)
+        self.pw = nn.Conv2d(dim, dim, 1, 1, 0)
+
+    def forward(self, x):
+        return x * self.pw(self.dw_dilated(self.dw(x)))
+
+
+class LKABlock(nn.Module):
+    """Context branch via large-kernel depthwise attention: linear-cost substitute for global attention."""
+    def __init__(self, dim, num_heads=8, mlp_ratio=2., **kwargs):
+        super().__init__()
+        self.norm1 = build_norm_layer(dim, config.norm)
+        self.proj_in = nn.Conv2d(dim, dim, 1, 1, 0)
+        self.act = build_act_layer(config.act)
+        self.lka = LargeKernelAttention(dim)
+        self.proj_out = nn.Conv2d(dim, dim, 1, 1, 0)
+        self.norm2 = nn.LayerNorm(dim)
+        self.ffn = FFN(dim=dim, hidden_dim=int(dim * mlp_ratio))
+
+    def forward(self, x):
+        B, C, H, W = x.shape
+        x = x + self.proj_out(self.lka(self.act(self.proj_in(self.norm1(x)))))
+        x_token = x.flatten(2).transpose(1, 2)
+        ffn_out = self.ffn(self.norm2(x_token))
+        return x + ffn_out.transpose(1, 2).reshape(B, C, H, W)
+
+
 class DualBranchDISBlock(nn.Module):
     def __init__(self, dim, num_heads=8, mlp_ratio=2.):
         super().__init__()
-        # Branch ablation (Table 3): default both True = byte-identical dual branch.
+        # Branch ablation (Table 3): default both True = full dual branch.
         self.use_boundary = getattr(config, 'dual_branch_use_boundary', True)
         self.use_context = getattr(config, 'dual_branch_use_context', True)
 
@@ -181,14 +213,7 @@ class DualBranchDISBlock(nn.Module):
 
         if self.use_context:
             TransformerBlockClass = TRANSFORMER_BLOCK_REGISTRY[config.transformer_block]
-            depth = getattr(config, 'transformer_depth', 1)
-            self.context_branch = nn.Sequential(*[
-                TransformerBlockClass(
-                    dim=dim,
-                    num_heads=num_heads,
-                    mlp_ratio=mlp_ratio,
-                ) for _ in range(depth)
-            ])
+            self.context_branch = TransformerBlockClass(dim=dim, num_heads=num_heads, mlp_ratio=mlp_ratio)
 
         if self.use_boundary and self.use_context:
             self.fusion_gate = nn.Sequential(
@@ -212,5 +237,6 @@ class DualBranchDISBlock(nn.Module):
 
 # Name → class registry (config.transformer_block selects by string).
 TRANSFORMER_BLOCK_REGISTRY = {
+    'LKABlock': LKABlock,
     'BoundaryAwareTransformerBlock': BoundaryAwareTransformerBlock,
 }

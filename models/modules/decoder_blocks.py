@@ -38,46 +38,6 @@ class BasicDecBlk(nn.Module):
         return out + identity
 
 
-class ResBlk(nn.Module):
-    def __init__(self, in_channels=64, out_channels=None, inter_channels=64, aspp=True):
-        super().__init__()
-        if out_channels is None:
-            out_channels = in_channels
-        inter_channels = config.dec_channels_inter
-
-        self.norm_in = build_norm_layer(in_channels, config.norm)
-        self.act_in = build_act_layer(config.act)
-        self.conv_in = nn.Conv2d(in_channels, inter_channels, 3, 1, padding=1, bias=False)
-
-        self.aspp = ASPP(in_channels=inter_channels) if aspp else None
-
-        self.norm_out = build_norm_layer(inter_channels, config.norm)
-        self.act_out = build_act_layer(config.act)
-        self.conv_out = nn.Conv2d(inter_channels, out_channels, 3, 1, padding=1, bias=False)
-
-        if in_channels != out_channels:
-            self.conv_resi = nn.Conv2d(in_channels, out_channels, 1, 1, 0, bias=False)
-        else:
-            self.conv_resi = nn.Identity()
-
-    def forward(self, x):
-        residual = self.conv_resi(x)
-
-        out = self.norm_in(x)
-        out = self.act_in(out)
-        out = self.conv_in(out)
-
-        if self.aspp is not None:
-            out = self.aspp(out)
-
-        out = self.norm_out(out)
-        out = self.act_out(out)
-        out = self.conv_out(out)
-
-        return out + residual
-
-
-
 class BasicDecBlkDualBranch(nn.Module):
     def __init__(self, in_channels=64, out_channels=64, inter_channels=64):
         super().__init__()
@@ -121,8 +81,8 @@ class BasicDecBlkDualBranch(nn.Module):
 
 
 # Name → class registry (config.dec_blk and the squeeze_block prefix select by string).
+# BasicDecBlk is retained as the default squeeze_block ('BasicDecBlk_x1'); DualBranch is the decoder default.
 DEC_BLK_REGISTRY = {
     'BasicDecBlk': BasicDecBlk,
-    'ResBlk': ResBlk,
     'BasicDecBlkDualBranch': BasicDecBlkDualBranch,
 }
