@@ -18,7 +18,7 @@ class ConfigModel:
             self.or_gradient = {
                 # Aux target: gt_mpl | im_lap | im_lap_bilateral (default: texture-suppressed, GT-free)
                 'supervision_type': 'im_lap_bilateral',
-                'bilateral_sigma': 0.1,        # bilateral sigma_color; smaller = stronger texture suppression
+                'bilateral_sigma': 0.2,        # sigma_color (full_max N=3: 0.2 > 0.1 by +3.4m prt2, 6/6 runs)
                 'feature_block': 'sepconv',    # 'sepconv' (depthwise-separable, default) | 'twobranch' (legacy, ablation)
                 'inject': True,                # gate decoder features with the edge signal; False = pure aux head
                 'hidden_channels': 16,

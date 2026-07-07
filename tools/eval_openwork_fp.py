@@ -26,7 +26,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from configs.config import config  # noqa: E402
 
-_DEFAULT_SUBSET = str(Path(__file__).resolve().parent.parent.parent / 'thin_struct' / 'openwork_subset.txt')
+_DEFAULT_SUBSET = str(Path(__file__).resolve().parent / 'data' / 'openwork_subset.txt')
 
 
 def load_bin(path, size=None):
