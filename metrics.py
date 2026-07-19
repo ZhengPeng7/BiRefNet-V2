@@ -189,7 +189,7 @@ def evaluator(gt_paths, pred_paths, metrics=['S', 'MAE', 'E', 'F', 'WF', 'MBA', 
 
     if num_workers is None:
         num_workers = 1
-    use_parallel = len(gt_paths) > 50 and num_workers > 1
+    use_parallel = len(gt_paths) >= 20 and num_workers > 1  # <20 images: pool spin-up not worth it, fall back to serial
 
     if use_parallel:
         # Pass paths (not loaded arrays) to the pool; each worker loads its own pair.

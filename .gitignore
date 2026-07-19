@@ -12,6 +12,7 @@ predictions/
 *.mp4
 *.avi
 e_*
+.eval_parts/
 tools/vis_res/
 tools/data/
 .vscode

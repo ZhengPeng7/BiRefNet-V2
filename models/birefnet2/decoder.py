@@ -48,6 +48,10 @@ class Decoder(nn.Module):
         if self.config.dec_ipt:
             self.split = self.config.dec_ipt_split
             self.overlap = getattr(self.config, 'dec_ipt_overlap', 0)
+            self.ipt_transformation = {
+                's2d': 'b c (h hg) (w wg) -> b (c hg wg) h w',
+                'grid_split': 'b c (hg h) (wg w) -> b (c hg wg) h w',
+            }[getattr(self.config, 'ir_patch_layout', 's2d')]
             ic = 64
             if self.split:
                 ks_values = [32, 16, 8, 4, 1]  # patch sizes for each stage
@@ -152,7 +156,7 @@ class Decoder(nn.Module):
                 curr_feat = upsampled + curr_feat
 
             if self.config.dec_ipt and str(stage_idx) in self.inward_refs:
-                patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
+                patches_batch = image2patches(x, patch_ref=curr_feat, transformation=self.ipt_transformation, overlap=self.overlap) if self.split else x
                 inward_ref = self.inward_refs[str(stage_idx)](patches_batch, curr_feat.shape[2:], curr_feat)
                 curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
@@ -180,7 +184,7 @@ class Decoder(nn.Module):
         curr_feat = upsampled + curr_feat
 
         if self.config.dec_ipt and '3' in self.inward_refs:
-            patches_batch = image2patches(x, patch_ref=curr_feat, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
+            patches_batch = image2patches(x, patch_ref=curr_feat, transformation=self.ipt_transformation, overlap=self.overlap) if self.split else x
             inward_ref = self.inward_refs['3'](patches_batch, curr_feat.shape[2:], curr_feat)
             curr_feat = torch.cat((curr_feat, inward_ref), 1)
 
@@ -189,7 +193,7 @@ class Decoder(nn.Module):
         curr_output = F.interpolate(curr_output, size=x.shape[2:], mode='bilinear', align_corners=True)
 
         if self.config.dec_ipt and '4' in self.inward_refs:
-            patches_batch = image2patches(x, patch_ref=curr_output, transformation='b c (h hg) (w wg) -> b (c hg wg) h w', overlap=self.overlap) if self.split else x
+            patches_batch = image2patches(x, patch_ref=curr_output, transformation=self.ipt_transformation, overlap=self.overlap) if self.split else x
             inward_ref = self.inward_refs['4'](patches_batch, x.shape[2:], curr_output)
             curr_output = torch.cat((curr_output, inward_ref), 1)
 

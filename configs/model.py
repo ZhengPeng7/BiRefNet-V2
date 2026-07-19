@@ -41,6 +41,8 @@ class ConfigModel:
         self.dec_ipt = True
         self.dec_ipt_split = self.dec_ipt
         self.dec_ipt_overlap = 0.2  # overlap width for image2patches, 0 means no overlap
+        self.ir_patch_layout = ['s2d', 'grid_split'][0]  # IR patch layout: s2d=locality-preserving local blocks (default) | grid_split=v1 non-local tile stacking (ablation, requires dec_ipt_overlap=0)
+        assert self.ir_patch_layout != 'grid_split' or self.dec_ipt_overlap == 0, 'grid_split IR layout requires dec_ipt_overlap=0'
         self.dec_ipt_compress = 64  # compress high-dim patch vectors via 1x1 conv, 0 or None to disable
         # Per-stage channels for InwardReferenceModule (5 stages: decoder 0-3 + final output).
         # int > 0 → direct channel count; float → ratio of pyramid_neck channel; 0 → disable that stage.

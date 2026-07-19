@@ -18,13 +18,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-# ── Mandatory publication rcParams (Arial + editable PDF text) ───────────────
-plt.rcParams['font.family'] = 'sans-serif'
-plt.rcParams['font.sans-serif'] = ['Arial', 'DejaVu Sans', 'Liberation Sans']
+# ── Mandatory publication rcParams (Times via TeX Gyre Termes + editable PDF text) ──
+import glob as _glob
+import matplotlib.font_manager as _fm
+for _p in _glob.glob('/workspace/texlive/texmf-dist/fonts/opentype/public/tex-gyre/texgyretermes-*.otf'):
+    _fm.fontManager.addfont(_p)
+plt.rcParams['font.family'] = 'serif'
+plt.rcParams['font.serif'] = ['TeX Gyre Termes', 'Times New Roman', 'DejaVu Serif']
+plt.rcParams['mathtext.fontset'] = 'custom'
+plt.rcParams['mathtext.rm'] = 'TeX Gyre Termes'
+plt.rcParams['mathtext.it'] = 'TeX Gyre Termes:italic'
+plt.rcParams['mathtext.bf'] = 'TeX Gyre Termes:bold'
 plt.rcParams['svg.fonttype'] = 'none'
 plt.rcParams['pdf.fonttype'] = 42
 plt.rcParams['ps.fonttype'] = 42
-plt.rcParams['mathtext.fontset'] = 'stixsans'
 plt.rcParams['axes.linewidth'] = 1.0
 plt.rcParams['legend.frameon'] = False
 
@@ -47,10 +54,12 @@ TESTSETS = [
 SPECIALIST = {'DIS': 'DiffDIS', 'HRSOD': 'PGNet', 'COD': 'ZoomNeXt'}
 
 SCORES = {
+    # Ours = released canonicals (2026-07): DIS fish_d_2 ep32; HRSOD hrsod_hu ep16 (TR=2,3,
+    # matched to the v1/PGNet TR=2,3 rows below); COD cod ep12. Source: final_results-BiRefNet2/.
     'BiRefNet2': {
-        'DIS-TE1': 0.913, 'DIS-TE2': 0.931, 'DIS-TE3': 0.929, 'DIS-TE4': 0.925, 'DIS-VD': 0.932,
-        'DAVIS-S': 0.977, 'HRSOD-TE': 0.962, 'UHRSD-TE': 0.950,
-        'CAMO-TE': 0.920, 'COD10K-TE': 0.933, 'NC4K': 0.928,
+        'DIS-TE1': 0.927, 'DIS-TE2': 0.940, 'DIS-TE3': 0.942, 'DIS-TE4': 0.933, 'DIS-VD': 0.935,
+        'DAVIS-S': 0.980, 'HRSOD-TE': 0.968, 'UHRSD-TE': 0.959,
+        'CAMO-TE': 0.925, 'COD10K-TE': 0.934, 'NC4K': 0.928,
     },
     'BiRefNet': {
         'DIS-TE1': 0.885, 'DIS-TE2': 0.900, 'DIS-TE3': 0.919, 'DIS-TE4': 0.900, 'DIS-VD': 0.898,
@@ -79,7 +88,7 @@ TASK_TXT = {
 
 LINE = {
     'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=4.0, lw=1.1, z=3,
-                       label='Specialist (DIS=DiffDIS / HRSOD=PGNet / COD=ZoomNeXt)'),
+                       label='Task specialist (DiffDIS / PGNet / ZoomNeXt)'),
     'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.5, lw=1.4, z=4,
                        label='BiRefNet'),
     'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=5.5, lw=1.9, z=5,
@@ -101,7 +110,7 @@ def main():
     for i, (_, _, t) in enumerate(TESTSETS):
         task_idx.setdefault(t, []).append(i)
 
-    fig = plt.figure(figsize=(3.5, 3.7))
+    fig = plt.figure(figsize=(3.5, 3.95))
     ax = fig.add_subplot(111, projection='polar')
     ax.set_theta_zero_location('N')
     ax.set_theta_direction(-1)
@@ -159,9 +168,9 @@ def main():
         if name == 'BiRefNet2':
             ax.fill(angles_c, vals_c, color=s['color'], alpha=0.10, zorder=2.5)
 
-    # ── Inner spoke labels (test set names) ─────────────────────────────────
+    # ── Inner spoke labels (test set names; 8 pt body tier) ─────────────────
     ax.set_xticks(angles)
-    ax.set_xticklabels([d for _, d, _ in TESTSETS], fontsize=7.5, color='#222')
+    ax.set_xticklabels([d for _, d, _ in TESTSETS], fontsize=8, color='#222')
     ax.tick_params(axis='x', pad=4)
 
     # ── Title (single line, top) ─────────────────────────────────────────────
@@ -170,12 +179,14 @@ def main():
         fontsize=9.0, fontweight='bold', y=0.99, color='#1A1A1A',
     )
 
-    # ── Legend (3 rows stacked, anchored to figure bottom — no gap below) ───
+    # ── Legend (3 rows stacked, anchored to figure bottom; 8 pt body tier) ──
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.07),
-              ncol=1, fontsize=7.0, handlelength=2.0, handletextpad=0.5,
+              ncol=1, fontsize=8, handlelength=2.0, handletextpad=0.5,
               labelspacing=0.30, borderaxespad=0.0)
 
-    plt.subplots_adjust(top=0.92, bottom=0.15, left=0.15, right=0.85)
+    # Fill the pinned canvas: side margins sized so the 8 pt spoke labels are
+    # not clipped; extra bottom room fits the 3-row 8 pt legend.
+    plt.subplots_adjust(top=0.905, bottom=0.175, left=0.10, right=0.90)
 
     # Pin output to figsize: do NOT use bbox_inches='tight'
     for ext in ('pdf', 'png'):

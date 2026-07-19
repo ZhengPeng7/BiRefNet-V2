@@ -1,166 +1,178 @@
 #!/usr/bin/env python3
-"""FPS vs maxFm — resolution / IR trade-off plot for the BiRefNet2 TPAMI paper.
+"""FPS vs maxFm — resolution / IR trade-off plot for the BiRefNet2 TPAMI paper (Fig.8).
 
-Three deployment regimes, two panels (DIS-VD + DIS-TE avg over 1-4):
-  A — Decoupled       (backbone size ∈ {1024,768,512,384}, IR fixed at 1024)
-  B — Synced w/o IR   (size = IR ∈ {1024,768,512,384}, IR disabled)
-  C — Synced w/ IR    (size = IR ∈ {1024,768,512,384})
+Four RE-TRAINED deployment regimes from the res_mechanism group (2026-07-19): every
+(backbone_size x ir_size) combination is trained FROM SCRATCH on the final locked
+architecture, so the decoupled/no-IR points are real trained models — not the earlier
+inference-only re-runs of one 1024 ckpt (which collapsed off-resolution).
 
-Layout: panels stacked vertically; single log-scale x-axis spans the full
-FPS range so each strategy's 4-point line is rendered as a continuous curve
-with consistent slope (no broken axis). Designed for single-column figure
-environment (~3.5" wide); the saved PDF is pinned to the figsize so LaTeX
-renders 1:1 with no font shrinkage.
+  C  Synced        size = IR = R                 — recommended deployment curve
+  A  Decoupled     size = R,  IR @ 1024          — cheap backbone, full-res detail stream
+  D  Reverse-dec.  size @ 1024, IR = R           — full backbone, cheap detail stream
+  B  Synced no-IR  size = IR = R, dec_ipt=False  — IR-off floor (OR still on)
 
-Output: tools/vis_res/fps_vs_maxfm.{pdf,png}
+R in {768, 512, 384}; the 1024 anchor (A/C/D converge = full model) is the released
+canonical fish_d_2 ep32 (DIS-VD maxFm .932); B_1024 = fig_retrain/L0_lo_ir (.916).
+Accuracy = DIS-VD maxFm, per-run-top2 mean (ablation-standard: validation-set only).
+FPS = local RTX A4500, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed;
+decoupled/no-IR configs measured in one consistent session (tools bench_res_mech).
+
+Layout: slim single-column panel (~3.5"), log-scale per-image-runtime axis (ms =
+1000/FPS; full-model anchor at the slow/right end), per-point resolution annotation.
+Saved PDF pinned to figsize so LaTeX renders 1:1. Fonts: body 8 pt, tick/annotation
+7 pt. Output: tools/vis_res/fps_vs_maxfm.{pdf,png}
 """
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
 
-# ── Mandatory publication rcParams (Arial + editable PDF text) ───────────────
-plt.rcParams['font.family'] = 'sans-serif'
-plt.rcParams['font.sans-serif'] = ['Arial', 'DejaVu Sans', 'Liberation Sans']
+# ── Mandatory publication rcParams (Times via TeX Gyre Termes + editable PDF text) ──
+import glob as _glob
+import matplotlib.font_manager as _fm
+for _p in _glob.glob('/workspace/texlive/texmf-dist/fonts/opentype/public/tex-gyre/texgyretermes-*.otf'):
+    _fm.fontManager.addfont(_p)
+plt.rcParams['font.family'] = 'serif'
+plt.rcParams['font.serif'] = ['TeX Gyre Termes', 'Times New Roman', 'DejaVu Serif']
+plt.rcParams['mathtext.fontset'] = 'custom'
+plt.rcParams['mathtext.rm'] = 'TeX Gyre Termes'
+plt.rcParams['mathtext.it'] = 'TeX Gyre Termes:italic'
+plt.rcParams['mathtext.bf'] = 'TeX Gyre Termes:bold'
 plt.rcParams['svg.fonttype'] = 'none'
 plt.rcParams['pdf.fonttype'] = 42
 plt.rcParams['ps.fonttype'] = 42
-plt.rcParams['mathtext.fontset'] = 'stixsans'
 plt.rcParams['axes.linewidth'] = 1.0
 plt.rcParams['axes.spines.right'] = False
 plt.rcParams['axes.spines.top'] = False
 plt.rcParams['legend.frameon'] = False
 
 
-# ── Data ─────────────────────────────────────────────────────────────────────
-TE_SUBSETS = ['DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4']
-DERIVED = 'DIS-TEs'
-
-# FPS: bf16 autocast, bs1, no torch.compile, RTX A4500 (re-measured 2026-06-11
-# to match the codebase default precision; previous values were pure-fp32
-# forward on the same GPU — ~5x lower at 1024). maxFm values unchanged.
-A_DATA = [
-    # (label, backbone_size, ir_size, fps, {testset: maxFm})
-    ('A0', 1024, 1024, 4.53, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
-    ('A1',  768, 1024, 5.81, {'DIS-VD': .9155, 'DIS-TE1': .9000, 'DIS-TE2': .9310, 'DIS-TE3': .9370, 'DIS-TE4': .9305}),
-    ('A2',  512, 1024, 7.08, {'DIS-VD': .9123, 'DIS-TE1': .8920, 'DIS-TE2': .9253, 'DIS-TE3': .9310, 'DIS-TE4': .9247}),
-    ('A3',  384, 1024, 7.43, {'DIS-VD': .9100, 'DIS-TE1': .8900, 'DIS-TE2': .9253, 'DIS-TE3': .9287, 'DIS-TE4': .9207}),
-]
-B_DATA = [
-    ('B0', 1024,    0,  6.02, {'DIS-VD': .9110, 'DIS-TE1': .8930, 'DIS-TE2': .9297, 'DIS-TE3': .9287, 'DIS-TE4': .9083}),
-    ('B1',  768,    0, 12.23, {'DIS-VD': .8950, 'DIS-TE1': .8840, 'DIS-TE2': .9190, 'DIS-TE3': .9200, 'DIS-TE4': .8933}),
-    ('B2',  512,    0, 26.06, {'DIS-VD': .8730, 'DIS-TE1': .8687, 'DIS-TE2': .9007, 'DIS-TE3': .9000, 'DIS-TE4': .8640}),
-    ('B3',  384,    0, 30.75, {'DIS-VD': .8537, 'DIS-TE1': .8470, 'DIS-TE2': .8797, 'DIS-TE3': .8783, 'DIS-TE4': .8357}),
-]
-C_DATA = [
-    ('C0', 1024, 1024,  4.53, {'DIS-VD': .9225, 'DIS-TE1': .8950, 'DIS-TE2': .9345, 'DIS-TE3': .9375, 'DIS-TE4': .9320}),
-    ('C1',  768,  768,  8.91, {'DIS-VD': .9177, 'DIS-TE1': .8963, 'DIS-TE2': .9267, 'DIS-TE3': .9360, 'DIS-TE4': .9250}),
-    ('C2',  512,  512, 19.33, {'DIS-VD': .9030, 'DIS-TE1': .8840, 'DIS-TE2': .9170, 'DIS-TE3': .9243, 'DIS-TE4': .9080}),
-    ('C3',  384,  384, 22.85, {'DIS-VD': .8903, 'DIS-TE1': .8693, 'DIS-TE2': .9073, 'DIS-TE3': .9117, 'DIS-TE4': .8927}),
-]
-
-
-# ── Visual tokens (red hero / neutral grey / accent teal) ────────────────────
-STYLES = {
-    'A': dict(color='#B64342', marker='D', ls='-',  ms=5.0, lw=1.6,
-              label='A: Decoupled'),
-    'B': dict(color='#9C9C9C', marker='s', ls='--', ms=4.5, lw=1.4,
-              label='B: Synced w/o IR'),
-    'C': dict(color='#42949E', marker='o', ls='-.', ms=5.0, lw=1.5,
-              label='C: Synced w/ IR'),
+# ── Data: (fps, DIS-VD maxFm, swept resolution R) per system ─────────────────
+# The 1024 point (R=1024) is the shared full-model anchor for A/C/D.
+# Encoding: COLOR (+ line style) = regime; MARKER SHAPE = swept resolution R.
+SYSTEMS = {
+    'C': dict(color='#B64342', ls='-',  lw=1.7,
+              label='input == IR input == $R$',
+              pts=[(5.49, .932, 1024), (9.96, .9220, 768), (21.27, .9105, 512), (26.17, .8990, 384)]),
+    'A': dict(color='#2E8B94', ls='--', lw=1.4,
+              label='input == $R$,  IR input == 1024',
+              pts=[(5.49, .932, 1024), (7.65, .9285, 768), (9.94, .9207, 512), (10.61, .9173, 384)]),
+    'D': dict(color='#D98A2B', ls='-.', lw=1.4,
+              label='input == 1024,  IR input == $R$',
+              pts=[(5.49, .932, 1024), (6.68, .9267, 768), (7.92, .9230, 512), (8.39, .9175, 384)]),
+    'B': dict(color='#8A8F96', ls=':',  lw=1.3,
+              label='input == $R$,  IR off  (floor)',
+              pts=[(7.76, .916, 1024), (14.27, .9093, 768), (30.03, .8870, 512), (33.79, .8642, 384)]),
 }
 
-PANELS = [
-    ('DIS-VD',  'DIS-VD'),
-    (DERIVED,   'DIS-TEs (TE1–TE4)'),
-]
+R2MARKER = {1024: 'o', 768: 'D', 512: 's', 384: '^'}
+MARKER_MS = {'o': 5.0, 'D': 4.3, 's': 4.5, '^': 4.8}   # visually equalized sizes
 
-XLIM = (4.0, 34.0)
-XTICKS = [5, 10, 20, 30]
+# x-axis = per-image runtime in ms (= 1000 / FPS); the pts store measured FPS.
+XLIM = (27.0, 205.0)
+XTICKS = [30, 50, 100, 200]
+YLIM = (0.855, 0.940)
+YTICKS = [0.86, 0.88, 0.90, 0.92, 0.94]
 
+# Zoom inset over the congested near-anchor region (bottom-right dead space):
+# A/C/D converge onto the shared 1024 anchor within this window.
+INSET_RECT = (0.44, 0.12, 0.54, 0.40)    # axes fraction (x0, y0, w, h); y0 clears the main x-axis for the inset tick labels
+INSET_XLIM = (88.0, 195.0)
+INSET_YLIM = (0.9115, 0.9345)
 
-def _maxfm(fm_dict, ts):
-    if ts == DERIVED:
-        return sum(fm_dict[t] for t in TE_SUBSETS) / len(TE_SUBSETS)
-    return fm_dict[ts]
-
-
-def _plot_series(ax, pts, style):
-    if not pts:
-        return
-    xs, ys = zip(*pts)
-    ax.plot(xs, ys, color=style['color'], marker=style['marker'], ls=style['ls'],
-            ms=style['ms'], lw=style['lw'],
-            markeredgecolor='white', markeredgewidth=0.5)
 
 
 def main():
     out_dir = Path(__file__).parent / 'vis_res'
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Source figsize matches single-column \linewidth (~3.5"); we pin the
-    # saved PDF to this size (no bbox_inches='tight') so LaTeX renders 1:1.
-    fig = plt.figure(figsize=(3.5, 3.4))
-    gs = fig.add_gridspec(2, 1, hspace=0.45)
+    fig, ax = plt.subplots(figsize=(3.5, 3.3))
 
-    panel_axes = []
-    for i, (ts, title) in enumerate(PANELS):
-        ax = fig.add_subplot(gs[i, 0])
-        panel_axes.append((ax, title))
+    def draw_curves(target):
+        for key in ('D', 'A', 'B', 'C'):  # C (hero) drawn last = on top
+            s = SYSTEMS[key]
+            z = 3 if key == 'C' else 2
+            # convert measured FPS -> per-image runtime (ms) for the x-axis
+            pts = sorted(((1000.0 / fps, y, r) for fps, y, r in s['pts']), key=lambda p: p[0])
+            xs, ys, _ = zip(*pts)
+            target.plot(xs, ys, color=s['color'], ls=s['ls'], lw=s['lw'], zorder=z)
+            for x, y, r in pts:
+                m = R2MARKER[r]
+                target.plot([x], [y], marker=m, ms=MARKER_MS[m], ls='none',
+                            color=s['color'], markeredgecolor='white',
+                            markeredgewidth=0.5, zorder=z + 2)
 
-        for data, key in [(A_DATA, 'A'), (B_DATA, 'B'), (C_DATA, 'C')]:
-            s = STYLES[key]
-            avail = sorted(
-                ((fps, _maxfm(fm, ts)) for _, _, _, fps, fm in data),
-                key=lambda p: p[0],
-            )
-            _plot_series(ax, avail, s)
+    draw_curves(ax)
 
-        ax.set_xscale('log')
-        ax.set_xlim(*XLIM)
-        ax.set_xticks(XTICKS)
-        ax.set_xticklabels([str(t) for t in XTICKS])  # plain integer labels
-        ax.minorticks_off()
-        ax.set_ylim(0.84, 0.94)
-        ax.set_ylabel('maxFm', fontsize=9, color='#222', labelpad=2)
-        ax.tick_params(labelsize=8, labelcolor='#444', length=2.5, pad=2)
-        ax.grid(True, axis='y', alpha=0.3, lw=0.5)
+    ax.set_xscale('log')
+    ax.set_xlim(*XLIM)
+    ax.set_xticks(XTICKS)
+    ax.set_xticklabels([str(t) for t in XTICKS])
+    ax.minorticks_off()
+    ax.set_ylim(*YLIM)
+    ax.set_yticks(YTICKS)
+    ax.set_yticklabels([f'{t:.2f}' for t in YTICKS])
+    ax.set_ylabel('$F_{\\beta}^{x}$ on DIS-VD', fontsize=8, color='#222', labelpad=2)
+    ax.set_xlabel('Runtime (ms/image, log scale)', fontsize=8, color='#222', labelpad=2)
+    ax.tick_params(labelsize=7, labelcolor='#444', length=2.5, pad=2)
+    ax.grid(True, axis='y', alpha=0.3, lw=0.5)
 
-    # Tighten internal margins; left must leave room for the rotated y-label
-    # plus tick labels (3-decimal floats). Pinned bbox clips anything outside.
-    fig.subplots_adjust(top=0.81, bottom=0.11, left=0.18, right=0.985)
+    # "Better" direction cue in the empty upper-left region (standard trade-off cue).
+    ax.annotate('', xy=(31.5, .9355), xytext=(47.0, .9245),
+                arrowprops=dict(arrowstyle='-|>', color='#555555', lw=1.3,
+                                mutation_scale=11))
+    ax.text(38.0, .9265, 'Better', fontsize=8, style='italic', color='#555555',
+            ha='center', va='center', rotation=24)
 
-    # Panel titles, centred above each axes
-    for ax, title in panel_axes:
-        pos = ax.get_position()
-        cx = (pos.x0 + pos.x1) / 2
-        cy = pos.y1 + 0.012
-        fig.text(cx, cy, title,
-                 ha='center', va='bottom',
-                 fontsize=9.5, fontweight='bold', color='#1A1A1A')
+    # Zoom inset filling the bottom-right dead space: magnifies the congested
+    # near-anchor region where A/C/D converge (decoupled vs reverse near-symmetry).
+    axins = ax.inset_axes(INSET_RECT)
+    draw_curves(axins)
+    axins.set_xscale('log')
+    axins.set_xlim(*INSET_XLIM)
+    axins.set_ylim(*INSET_YLIM)
+    axins.set_xticks([100, 150])
+    axins.set_xticklabels(['100', '150'])
+    axins.minorticks_off()
+    axins.set_yticks([0.92, 0.93])
+    axins.set_yticklabels(['0.92', '0.93'])
+    axins.tick_params(labelsize=7, labelcolor='#666', length=2.0, pad=1.5)
+    for sp in axins.spines.values():
+        sp.set_visible(True)
+        sp.set_color('#999999')
+        sp.set_linewidth(0.7)
+    axins.set_facecolor('white')
+    ax.indicate_inset_zoom(axins, edgecolor='#999999', lw=0.7, alpha=0.9)
 
-    # Shared x-axis label (hugs figure bottom)
-    fig.text(0.5, 0.005, 'Inference FPS  (single GPU, batch=1, log scale)',
-             ha='center', va='bottom', fontsize=8.5, color='#222')
+    # Legend strip above the axes (frameless, 8 pt body tier), two blocks:
+    # rows 1-2 = regimes (color + line style), row 3 = resolution R (marker shape).
+    # Handle order (C, D, A, B) + column-major fill => visual reading order
+    # (row-wise) is C, A / D, B: Synced, Decoupled, Reverse-dec., floor.
+    regime_handles = []
+    for key in ('C', 'D', 'A', 'B'):
+        s = SYSTEMS[key]
+        line, = ax.plot([], [], color=s['color'], ls=s['ls'], lw=s['lw'],
+                        label=s['label'])
+        regime_handles.append(line)
+    fig.legend(handles=regime_handles, loc='upper left', bbox_to_anchor=(0.02, 1.006),
+               fontsize=8, ncol=2, columnspacing=0.6, handlelength=1.5,
+               handletextpad=0.35, labelspacing=0.28, borderaxespad=0.0)
 
-    # Common legend at top (3 columns, short labels fit in 3.5")
-    legend_handles = []
-    for key in ('A', 'B', 'C'):
-        s = STYLES[key]
-        line, = plt.plot([], [], color=s['color'], marker=s['marker'], ls=s['ls'],
-                         ms=s['ms'], lw=s['lw'], label=s['label'])
-        legend_handles.append(line)
-    fig.legend(handles=legend_handles,
-               loc='upper center', bbox_to_anchor=(0.5, 0.975),
-               ncol=3, fontsize=7.5, columnspacing=1.0, handlelength=2.0,
-               handletextpad=0.4)
+    res_handles = [plt.Line2D([], [], marker=m, ms=MARKER_MS[m], ls='none',
+                              color='#444444', markeredgecolor='white',
+                              markeredgewidth=0.5, label=f'{r}')
+                   for r, m in R2MARKER.items()]
+    fig.text(0.03, 0.848, '$R$:', fontsize=8, color='#222')
+    fig.legend(handles=res_handles, loc='upper left', bbox_to_anchor=(0.075, 0.877),
+               fontsize=8, ncol=4, columnspacing=0.9, handlelength=1.0,
+               handletextpad=0.3, borderaxespad=0.0)
 
-    # Pin output to figsize: do NOT use bbox_inches='tight'
+    fig.subplots_adjust(top=0.775, bottom=0.13, left=0.108, right=0.985)
+
     for ext in ('pdf', 'png'):
         out = out_dir / f'fps_vs_maxfm.{ext}'
         plt.savefig(out, dpi=300)
         print(f'Saved {out}')
-
     plt.close(fig)
 
 
