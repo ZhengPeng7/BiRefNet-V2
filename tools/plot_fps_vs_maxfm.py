@@ -14,7 +14,7 @@ inference-only re-runs of one 1024 ckpt (which collapsed off-resolution).
 R in {768, 512, 384}; the 1024 anchor (A/C/D converge = full model) is the released
 canonical fish_d_2 ep32 (DIS-VD maxFm .932); B_1024 = fig_retrain/L0_lo_ir (.916).
 Accuracy = DIS-VD maxFm, per-run-top2 mean (ablation-standard: validation-set only).
-FPS = local RTX A4500, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed;
+FPS = local RTX 5090, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed;
 decoupled/no-IR configs measured in one consistent session (tools bench_res_mech).
 
 Layout: slim single-column panel (~3.5"), log-scale per-image-runtime axis (ms =
@@ -53,31 +53,31 @@ plt.rcParams['legend.frameon'] = False
 SYSTEMS = {
     'C': dict(color='#B64342', ls='-',  lw=1.7,
               label='input == IR input == $R$',
-              pts=[(5.49, .932, 1024), (9.96, .9220, 768), (21.27, .9105, 512), (26.17, .8990, 384)]),
+              pts=[(18.02, .932, 1024), (32.56, .9220, 768), (63.36, .9105, 512), (88.53, .8990, 384)]),
     'A': dict(color='#2E8B94', ls='--', lw=1.4,
               label='input == $R$,  IR input == 1024',
-              pts=[(5.49, .932, 1024), (7.65, .9285, 768), (9.94, .9207, 512), (10.61, .9173, 384)]),
+              pts=[(18.02, .932, 1024), (24.63, .9285, 768), (30.95, .9207, 512), (33.48, .9173, 384)]),
     'D': dict(color='#D98A2B', ls='-.', lw=1.4,
               label='input == 1024,  IR input == $R$',
-              pts=[(5.49, .932, 1024), (6.68, .9267, 768), (7.92, .9230, 512), (8.39, .9175, 384)]),
+              pts=[(18.02, .932, 1024), (21.51, .9267, 768), (25.30, .9230, 512), (26.41, .9175, 384)]),
     'B': dict(color='#8A8F96', ls=':',  lw=1.3,
               label='input == $R$,  IR off  (floor)',
-              pts=[(7.76, .916, 1024), (14.27, .9093, 768), (30.03, .8870, 512), (33.79, .8642, 384)]),
+              pts=[(25.72, .916, 1024), (46.37, .9093, 768), (84.93, .8870, 512), (112.47, .8642, 384)]),
 }
 
 R2MARKER = {1024: 'o', 768: 'D', 512: 's', 384: '^'}
 MARKER_MS = {'o': 5.0, 'D': 4.3, 's': 4.5, '^': 4.8}   # visually equalized sizes
 
 # x-axis = per-image runtime in ms (= 1000 / FPS); the pts store measured FPS.
-XLIM = (27.0, 205.0)
-XTICKS = [30, 50, 100, 200]
+XLIM = (8.0, 63.0)
+XTICKS = [10, 20, 30, 50]
 YLIM = (0.855, 0.940)
 YTICKS = [0.86, 0.88, 0.90, 0.92, 0.94]
 
 # Zoom inset over the congested near-anchor region (bottom-right dead space):
 # A/C/D converge onto the shared 1024 anchor within this window.
 INSET_RECT = (0.44, 0.12, 0.54, 0.40)    # axes fraction (x0, y0, w, h); y0 clears the main x-axis for the inset tick labels
-INSET_XLIM = (88.0, 195.0)
+INSET_XLIM = (28.0, 59.5)
 INSET_YLIM = (0.9115, 0.9345)
 
 
@@ -86,7 +86,7 @@ def main():
     out_dir = Path(__file__).parent / 'vis_res'
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    fig, ax = plt.subplots(figsize=(3.5, 3.3))
+    fig, ax = plt.subplots(figsize=(3.5, 3.174))
 
     def draw_curves(target):
         for key in ('D', 'A', 'B', 'C'):  # C (hero) drawn last = on top
@@ -118,10 +118,10 @@ def main():
     ax.grid(True, axis='y', alpha=0.3, lw=0.5)
 
     # "Better" direction cue in the empty upper-left region (standard trade-off cue).
-    ax.annotate('', xy=(31.5, .9355), xytext=(47.0, .9245),
+    ax.annotate('', xy=(9.4, .9355), xytext=(14.0, .9245),
                 arrowprops=dict(arrowstyle='-|>', color='#555555', lw=1.3,
                                 mutation_scale=11))
-    ax.text(38.0, .9265, 'Better', fontsize=8, style='italic', color='#555555',
+    ax.text(11.5, .9265, 'Better', fontsize=8, style='italic', color='#555555',
             ha='center', va='center', rotation=24)
 
     # Zoom inset filling the bottom-right dead space: magnifies the congested
@@ -131,8 +131,8 @@ def main():
     axins.set_xscale('log')
     axins.set_xlim(*INSET_XLIM)
     axins.set_ylim(*INSET_YLIM)
-    axins.set_xticks([100, 150])
-    axins.set_xticklabels(['100', '150'])
+    axins.set_xticks([30, 40, 50])
+    axins.set_xticklabels(['30', '40', '50'])
     axins.minorticks_off()
     axins.set_yticks([0.92, 0.93])
     axins.set_yticklabels(['0.92', '0.93'])
@@ -162,12 +162,12 @@ def main():
                               color='#444444', markeredgecolor='white',
                               markeredgewidth=0.5, label=f'{r}')
                    for r, m in R2MARKER.items()]
-    fig.text(0.03, 0.848, '$R$:', fontsize=8, color='#222')
-    fig.legend(handles=res_handles, loc='upper left', bbox_to_anchor=(0.075, 0.877),
+    fig.text(0.03, 0.8420, '$R$:', fontsize=8, color='#222')
+    fig.legend(handles=res_handles, loc='upper left', bbox_to_anchor=(0.075, 0.8721),
                fontsize=8, ncol=4, columnspacing=0.9, handlelength=1.0,
                handletextpad=0.3, borderaxespad=0.0)
 
-    fig.subplots_adjust(top=0.775, bottom=0.13, left=0.108, right=0.985)
+    fig.subplots_adjust(top=0.7921, bottom=0.0953, left=0.108, right=0.985)
 
     for ext in ('pdf', 'png'):
         out = out_dir / f'fps_vs_maxfm.{ext}'

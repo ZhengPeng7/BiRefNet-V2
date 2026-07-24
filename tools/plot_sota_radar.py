@@ -14,6 +14,7 @@ Output: tools/vis_res/sota_radar.{pdf,png}
 """
 from pathlib import Path
 
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -74,7 +75,7 @@ SCORES = {
 }
 
 
-# ── Visual tokens (slightly stronger sector backgrounds) ─────────────────────
+# ── Visual tokens (subtle sector tints + task-coloured spoke labels) ─────────
 SECTOR_BG = {
     'DIS':   '#F4D2C8',  # peach
     'HRSOD': '#CFDDED',  # blue
@@ -87,11 +88,11 @@ TASK_TXT = {
 }
 
 LINE = {
-    'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=4.0, lw=1.1, z=3,
-                       label='Task specialist (DiffDIS / PGNet / ZoomNeXt)'),
-    'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.5, lw=1.4, z=4,
+    'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=3.8, lw=1.0, z=3,
+                       label='Task specialist'),
+    'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.2, lw=1.3, z=4,
                        label='BiRefNet'),
-    'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=5.5, lw=1.9, z=5,
+    'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=5.2, lw=1.8, z=5,
                        label='BiRefNet 2 (Ours)'),
 }
 
@@ -110,7 +111,7 @@ def main():
     for i, (_, _, t) in enumerate(TESTSETS):
         task_idx.setdefault(t, []).append(i)
 
-    fig = plt.figure(figsize=(3.5, 3.95))
+    fig = plt.figure(figsize=(3.5, 3.35))
     ax = fig.add_subplot(111, projection='polar')
     ax.set_theta_zero_location('N')
     ax.set_theta_direction(-1)
@@ -118,13 +119,13 @@ def main():
     r_min, r_max = 0.87, 0.98
     ax.set_ylim(r_min, r_max)
 
-    # ── Sector backgrounds ───────────────────────────────────────────────────
+    # ── Sector backgrounds (subtle tints) ────────────────────────────────────
     for task, idxs in task_idx.items():
         start = (idxs[0] - 0.5) * spoke
         end = (idxs[-1] + 0.5) * spoke
         thetas = np.linspace(start, end, 80)
         ax.fill_between(thetas, r_min, r_max,
-                        color=SECTOR_BG[task], alpha=0.8, zorder=0)
+                        color=SECTOR_BG[task], alpha=0.42, zorder=0)
 
     # ── Sector dividers ──────────────────────────────────────────────────────
     last = None
@@ -135,26 +136,25 @@ def main():
         last = t
     bounds.append(-0.5 * spoke)
     for b in bounds:
-        ax.plot([b, b], [r_min, r_max], color='#5D5D5D',
-                lw=0.7, alpha=0.55, zorder=2)
+        ax.plot([b, b], [r_min, r_max], color='#777777',
+                lw=0.5, alpha=0.45, zorder=2)
 
-    ax.spines['polar'].set_color('#888')
-    ax.spines['polar'].set_linewidth(0.7)
+    ax.spines['polar'].set_color('#999')
+    ax.spines['polar'].set_linewidth(0.6)
 
     # ── Custom radial reference rings (only .88 / .92 / .96, not 1.00) ──────
     ax.set_yticks([])
     for r in [0.88, 0.92, 0.96]:
         ax.plot(np.linspace(0, 2 * np.pi, 200), np.full(200, r),
-                color='#B0B0B0', lw=0.4, alpha=0.7, zorder=1)
+                color='#B8B8B8', lw=0.4, alpha=0.7, zorder=1)
     ax.grid(False)
 
     # ── Radial value labels (placed at COD|DIS wrap, away from data) ────────
     rlabel_angle = -0.35 * spoke
     for r, txt in zip([0.88, 0.92, 0.96], ['.88', '.92', '.96']):
         ax.text(rlabel_angle, r, txt, ha='center', va='center',
-                fontsize=7.0, color='#333', fontweight='bold',
-                bbox=dict(boxstyle='round,pad=0.14', facecolor='white',
-                          edgecolor='none', alpha=0.92), zorder=6)
+                fontsize=6.5, color='#444444', zorder=6,
+                path_effects=[pe.withStroke(linewidth=1.8, foreground='white')])
 
     # ── Plot the three lines (specialist → v1 → v2 stacked on top) ──────────
     for name in ['Specialist', 'BiRefNet', 'BiRefNet2']:
@@ -168,25 +168,24 @@ def main():
         if name == 'BiRefNet2':
             ax.fill(angles_c, vals_c, color=s['color'], alpha=0.10, zorder=2.5)
 
-    # ── Inner spoke labels (test set names; 8 pt body tier) ─────────────────
+    # ── Spoke labels, colour-coded by task (8 pt body tier) ─────────────────
     ax.set_xticks(angles)
-    ax.set_xticklabels([d for _, d, _ in TESTSETS], fontsize=8, color='#222')
-    ax.tick_params(axis='x', pad=4)
+    ax.set_xticklabels([d for _, d, _ in TESTSETS], fontsize=8)
+    for lbl, (_, _, task) in zip(ax.get_xticklabels(), TESTSETS):
+        lbl.set_color(TASK_TXT[task])
+    ax.tick_params(axis='x', pad=3)
 
-    # ── Title (single line, top) ─────────────────────────────────────────────
-    fig.suptitle(
-        r'Cross-task generalization $(S_m\uparrow)$',
-        fontsize=9.0, fontweight='bold', y=0.99, color='#1A1A1A',
-    )
-
-    # ── Legend (3 rows stacked, anchored to figure bottom; 8 pt body tier) ──
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.07),
-              ncol=1, fontsize=8, handlelength=2.0, handletextpad=0.5,
-              labelspacing=0.30, borderaxespad=0.0)
+    # ── Legend: Ours-first, compact 2x2 grid below the radar ────────────────
+    handles, labels = ax.get_legend_handles_labels()
+    order = [2, 1, 0]  # BiRefNet2, BiRefNet, Specialist
+    ax.legend([handles[i] for i in order], [labels[i] for i in order],
+              loc='upper center', bbox_to_anchor=(0.5, -0.105),
+              ncol=2, fontsize=7.5, handlelength=1.7, handletextpad=0.45,
+              columnspacing=1.0, labelspacing=0.28, borderaxespad=0.0)
 
     # Fill the pinned canvas: side margins sized so the 8 pt spoke labels are
-    # not clipped; extra bottom room fits the 3-row 8 pt legend.
-    plt.subplots_adjust(top=0.905, bottom=0.175, left=0.10, right=0.90)
+    # not clipped; bottom band fits the 2-row 7.5 pt legend.
+    plt.subplots_adjust(top=0.930, bottom=0.185, left=0.075, right=0.925)
 
     # Pin output to figsize: do NOT use bbox_inches='tight'
     for ext in ('pdf', 'png'):
