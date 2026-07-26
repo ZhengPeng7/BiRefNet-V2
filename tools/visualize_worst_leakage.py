@@ -11,15 +11,17 @@ Output filenames embed (rank, indicator, image_stem) so worst cases can be
 sorted at a glance.
 
 Usage:
-    cd /workspace/BiRefNet-series/BiRefNet2
+    cd BiRefNet2
     python tools/visualize_worst_leakage.py \\
-        --csv ../logs/semantic_leakage_v2_per_image.csv \\
-        --pred_dirs "BiRefNet2=../predictions/DIS5K/BiRefNet2" \\
-                    "DiffDIS=../predictions/DIS5K/DiffDIS" \\
-                    "BiRefNet=../predictions/DIS5K/BiRefNet" \\
-        --gt_root /workspace/datasets/others/dis/DIS5K \\
-        --output_dir ../logs/leakage_worst_vis \\
+        --csv e_results/semantic_leakage_per_image.csv \\
+        --pred_dirs "Ours=e_preds/<run>--epoch_50" \\
+                    "DiffDIS=../results/predictions/DIS5K/DiffDIS" \\
+                    "BiRefNet=../results/predictions/DIS5K/BiRefNet" \\
+        --gt_root <DATASET_ROOT>/DIS5K \\
+        --output_dir e_results/leakage_worst_vis \\
         --top_n 20
+
+All paths are arguments (no defaults), so relative ones resolve against your cwd.
 
 The script is GPU-free (pure PIL/NumPy) so it can run while the box is busy.
 """

@@ -10,9 +10,9 @@ Output: JSON file with per-image prompt lists at 4 granularity levels:
 
 Usage:
     python tools/generate_descriptions.py \
-        --data_root /workspace/datasets/others/dis/DIS5K \
+        --data_root <DATASET_ROOT>/DIS5K \
         --split DIS-TR \
-        --output_dir /workspace/BiRefNet-series/references/DIS5K_descriptions \
+        --output_dir <SERIES_ROOT>/references/DIS5K_descriptions \
         --model_id Qwen/Qwen3-VL-8B-Instruct \
         --max_pixels 802816
 """
@@ -21,6 +21,12 @@ import argparse
 import json
 import os
 import glob
+from pathlib import Path
+
+# Descriptions are project-level material (they describe the dataset, not the model),
+# so they land in <series>/references/. Derived from __file__ — never hardcode a root.
+_SERIES_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_OUT = _SERIES_ROOT / 'references' / 'DIS5K_descriptions'
 import torch
 from PIL import Image
 from tqdm import tqdm
@@ -44,11 +50,11 @@ Return EXACTLY four lines, one per level, with no extra text or numbering:
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--data_root', type=str, required=True,
-                        help='Root dir of the dataset, e.g. /workspace/datasets/others/dis/DIS5K')
+                        help='Root dir of the dataset, e.g. <DATASET_ROOT>/DIS5K')
     parser.add_argument('--split', type=str, default='DIS-TR',
                         help='Dataset split: DIS-TR, DIS-VD, DIS-TE1, ...')
-    parser.add_argument('--output_dir', type=str,
-                        default='/workspace/BiRefNet-series/references/DIS5K_descriptions')
+    parser.add_argument('--output_dir', type=str, default=str(_DEFAULT_OUT),
+                        help='default: <series-root>/references/DIS5K_descriptions')
     parser.add_argument('--model_id', type=str, default='Qwen/Qwen3-VL-8B-Instruct')
     parser.add_argument('--max_pixels', type=int, default=802816,
                         help='Max pixels per image for processor (default: 1024*28*28)')

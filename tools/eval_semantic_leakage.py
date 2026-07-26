@@ -10,13 +10,12 @@ yardstick.
 Run from BiRefNet2/ as cwd so master configs/backbones resolve:
   cd BiRefNet2
   python tools/eval_semantic_leakage.py \\
-      --cells ../SCF_v3/10-noSCF-1 ../SCF_v3/10-noSCF-2 \\
-              ../SCF_v3/00_nobias ../SCF_v3/01_laplacian_thresh \\
-              ../SCF_v3/03_laplacian_thresh_pow05 \\
-              ../SCF_v2/00_baseline_A \\
-      --gt_root /workspace/datasets/others/dis/DIS5K \\
-      --output_log ../logs/semantic_leakage.log \\
-      --output_csv ../logs/semantic_leakage_per_image.csv
+      --pred_dirs "Ours=e_preds/<run>--epoch_50" \\
+                  "DiffDIS=../results/predictions/DIS5K/DiffDIS" \\
+      --gt_root <DATASET_ROOT>/DIS5K \\
+      --testsets DIS-VD
+Outputs default to this repo's own e_results/ (self-contained; override with
+--output_log / --output_csv). Paths are derived from __file__, never hardcoded.
 
 Metric design (knn-max, multi-part robust). Per FP pixel: nn_sim = max cosine to
 ANY GT patch in frozen DINOv3-L space (a single mean-GT anchor underestimates GT
@@ -54,6 +53,7 @@ import prettytable as pt
 
 # Import master's backbone builder for exact training-time feature parity.
 _THIS_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _THIS_DIR.parent          # BiRefNet2/ — keep outputs inside the repo
 _MASTER_DIR = _THIS_DIR.parent
 if str(_MASTER_DIR) not in sys.path:
     sys.path.insert(0, str(_MASTER_DIR))
@@ -226,8 +226,10 @@ def main():
                     help='nn_sim below this counts an FP patch as leaked (calibrated on DIS-VD; '
                          'only drives the auxiliary counts — FP_nnsim is threshold-free)')
     ap.add_argument('--device', default='cuda:0')
-    ap.add_argument('--output_log', default='../logs/semantic_leakage.log')
-    ap.add_argument('--output_csv', default='../logs/semantic_leakage_per_image.csv')
+    ap.add_argument('--output_log',
+                    default=str(_REPO_ROOT / 'e_results' / 'semantic_leakage.log'))
+    ap.add_argument('--output_csv',
+                    default=str(_REPO_ROOT / 'e_results' / 'semantic_leakage_per_image.csv'))
     ap.add_argument('--top_worst', type=int, default=10,
                     help='save top-N worst-leakage images per (method, testset)')
     ap.add_argument('--limit_imgs', type=int, default=None,

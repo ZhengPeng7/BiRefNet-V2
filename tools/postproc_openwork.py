@@ -16,8 +16,8 @@ Writes {out_dir}/{stem}.png at the original pred resolution (drop-in for eval).
 Example:
   cd BiRefNet2
   python tools/postproc_openwork.py \
-      --pred_dir ../predictions/DIS5K/BiRefNet2/DIS-VD \
-      --img_dir /workspace/datasets/others/dis/DIS5K/DIS-VD/im \
+      --pred_dir e_preds/<run>--epoch_50/DIS-VD \
+      --img_dir <DATASET_ROOT>/DIS5K/DIS-VD/im \
       --out_dir /tmp/pp_out/DIS-VD --carve --snap
 """
 import argparse

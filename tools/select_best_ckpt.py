@@ -256,8 +256,8 @@ def main():
     parser.add_argument('--metric', type=str, default=None,
                         help='Metric to optimize (default: the task primary — DIS5K/General*=maxFm, '
                              'COD/HRSOD=Smeasure, Matting=SAD, PolypSeg=meanDice)')
-    parser.add_argument('--top_n', type=int, default=5,
-                        help='Keep the best N checkpoints (default: 5; boundary ties included)')
+    parser.add_argument('--top_n', type=int, default=3,
+                        help='Keep the best N checkpoints (default: 3; boundary ties included)')
     parser.add_argument('--e_results_dir', type=str, default='e_results',
                         help='Directory containing <testset>_eval.log files (default: ./e_results)')
     parser.add_argument('--pred_root', type=str, default='e_preds',

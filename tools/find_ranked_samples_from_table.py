@@ -328,7 +328,7 @@ def main():
                         help='[--methods mode] Skip strict monotonic; only require methods[0] to '
                              'beat EVERY other method by >= --gap_pct. Other methods may rank in any order.')
 
-    parser.add_argument('--pred_root', default=os.path.join(_REPO_ROOT, 'predictions'))
+    parser.add_argument('--pred_root', default=os.path.join(_REPO_ROOT, 'results', 'predictions'))
     parser.add_argument('--gt_root', default='/workspace/datasets/others/dis')
     parser.add_argument('--scores_dir',
                         default=os.path.join(_REPO_ROOT, 'BiRefNet2', 'tools', 'vis_res', 'per_sample_metrics'))
