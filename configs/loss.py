@@ -1,12 +1,8 @@
 class ConfigLoss:
     def __init__(self, base) -> None:
-        # SCF loss removed 2026-06-21: no robust gain across frozen/unfreeze waves (DINOv3 cosine
-        # affinity cannot separate leakage from FG); diagnostic tools kept under tools/.
-
         # OR loss lives in its strategy config (e.g. config.or_gradient['loss'], configs/model.py).
 
-        # Pixel-level loss weights. Ablation 2026-04: OT/BoundaryClosure/Structure/Contour/Dice/
-        #   Focal/PatchIoU/MAE/MSE/ThrReg all <= baseline .926 -> removed, don't re-add casually.
+        # Pixel-level loss weights.
         if base.task not in ['Matting']:
             self.lambdas_pix_last = {
                 'bce': 30 * 1,

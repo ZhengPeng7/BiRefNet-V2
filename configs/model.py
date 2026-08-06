@@ -5,8 +5,7 @@ class ConfigModel:
     def __init__(self, base) -> None:
         self.ms_supervision = True
 
-        # Outward Reference (OR) strategy selector. Default 'gradient' (locked 2026-07: best-ckpt
-        # top1 across waves; flood/encircle tie within noise; refine/levelset tested worse, removed).
+        # Outward Reference (OR) strategy selector.
         #   None       -> OR disabled (IR-only, for ablation)
         #   'gradient' -> edge-map aux supervision + multiplicative feature injection [default]
         #   'flood'    -> border-seeded flood-fill; reachable-bg vs enclosed-bg (hole) injection
@@ -18,7 +17,7 @@ class ConfigModel:
             self.or_gradient = {
                 # Aux target: gt_mpl | im_lap | im_lap_bilateral (default: texture-suppressed, GT-free)
                 'supervision_type': 'im_lap_bilateral',
-                'bilateral_sigma': 0.2,        # sigma_color (full_max N=3: 0.2 > 0.1 by +3.4m prt2, 6/6 runs)
+                'bilateral_sigma': 0.2,        # sigma_color (locked, do not re-sweep)
                 'feature_block': 'sepconv',    # 'sepconv' (depthwise-separable, default) | 'twobranch' (legacy, ablation)
                 'inject': True,                # gate decoder features with the edge signal; False = pure aux head
                 'hidden_channels': 16,
@@ -29,7 +28,7 @@ class ConfigModel:
                 'flood_res': 64,               # geodesic flood resolution cap (cost-bounded)
                 'K': 64,                        # flood iterations (>= flood_res guarantees fill)
                 'hidden_channels': 16,
-            }                                   # pure injection (round-2: aux supervision hurt flood)
+            }                                   # pure injection (no aux supervision)
         elif self.out_ref == 'encircle':
             self.or_encircle = {
                 'enc_res': 128,                # enclosure-field resolution cap
@@ -49,9 +48,8 @@ class ConfigModel:
         self.inward_ref_channels = [96, 96, 96, 96, 96] if self.dec_ipt else None
         self.use_SGG = self.dec_ipt
 
-        # Semantically Guided Gate type (for InwardReferenceModule). Hybrid locked (sgg_uniform wave
-        # 2026-07): GateAttnEfficient at stages 0-3 + Gate1 at stage 4. Removed: Gate0/Gate2/GateAttn
-        # (2026-04) and GateLowRes/Proto/FGBG (sgg_uniform, all -2.5~3.9m).
+        # Semantically Guided Gate type (for InwardReferenceModule): hybrid = WindowAttn at
+        # stages 0-3 + the conv gate at stage 4 (see the stage-4 fallback below).
         self.sgg_blk = [
             'SemanticallyGuidedGateConv',              # 0: lightweight dual-path conv gate (used at stage 4)
             'SemanticallyGuidedGateWindowAttn',  # 1: window cross-attention (default, stages 0-3)
@@ -59,14 +57,12 @@ class ConfigModel:
         if self.sgg_blk == 'SemanticallyGuidedGateWindowAttn':
             self.sgg_window_size = 16           # fixed window size
         if self.sgg_blk and 'Attn' in self.sgg_blk:
-            # Resolution-adaptive: window attention at stage 4 (1024x1024) is infeasible (all-Efficient
-            # OOMs >20GB vs 3.3GB hybrid), so fall back to the light Gate1 there. Not a mere tweak.
+            # Resolution-adaptive necessity: window attention at stage 4 (1024x1024) OOMs,
+            # so fall back to the light conv gate there.
             self.sgg_blk_stage4 = 'SemanticallyGuidedGateConv'
 
-        # Ablation (2026-04, exps-final_ablation/): cxt_num=3 (.922), mul_scl_ipt='add' (.923) removed — no gain.
-
-        # Decoder block class. DualBranch = default (dec_blk wave 2026-07). BasicDecBlk = plain-conv
-        #   ablation (DualBranch off; also the squeeze_block class). ResBlk / MultiScale / Full removed.
+        # Decoder block class. DualBranch = default; BasicDecBlk = plain-conv ablation
+        #   (DualBranch off; also the squeeze_block class).
         self.dec_blk = [
             'BasicDecBlkDualBranch',              # 0: dual-branch (default)
             'BasicDecBlk',                        # 1: plain conv (ablation: DualBranch off)
@@ -77,8 +73,7 @@ class ConfigModel:
             'BasicDecBlk_x1',                       # 1: v1-style conv + ASPP
         ][1]
         if 'DualBranch' in self.dec_blk or 'DualBranch' in self.squeeze_block:
-            # DualBranch context branch. LKABlock = default (dec_blk wave: ties attention at −21% MACs);
-            #   BoundaryAwareTransformerBlock (O(N²)) retained as fallback / ablation.
+            # DualBranch context branch: LKABlock (O(N), default) | BoundaryAwareTransformerBlock (O(N^2), fallback/ablation).
             self.transformer_block = [
                 'LKABlock',                           # 0: large-kernel depthwise attention (O(N), default)
                 'BoundaryAwareTransformerBlock',      # 1: boundary-aware self-attention (O(N²), fallback)
@@ -87,8 +82,7 @@ class ConfigModel:
             #   to isolate the local (boundary) vs global (context) branch.
             self.dual_branch_use_boundary = True   # local depthwise-conv branch
             self.dual_branch_use_context = True    # global context branch (LKA / attention)
-        # norm/act: default LN/GELU. BN/ReLU are ablation-only (Table 2 modern-baseline breakdown);
-        #   historical: GN (.215 failed), SiLU (.923) stay removed. Re-collapse after the ablation group.
+        # norm/act: LN/GELU default; BN/ReLU kept only for the modern-baseline ablation rows.
         self.norm = ['LN', 'BN'][0]
         self.act = ['GELU', 'ReLU'][0]
 
@@ -106,12 +100,11 @@ class ConfigModel:
             'dino_v3_b', 'dino_v3_s_plus', 'dino_v3_s',     # 41.5M+85.6M, 26.8M+28.7M, 26.8M+21.6M,
         ][13]
         self.freeze_bb = 'dino_v3' in self.bb
-        # Unfreeze the last K DINOv3 *semantic stages* (size-adaptive), not a fixed block count.
-        # Stage boundaries come from each variant's out_indices (mirrored below, no timm import);
-        # the derived unfreeze_bb_last_n block count is what birefnet2.py / model_optim.py consume.
-        # K=1 = validated optimum (DINOv3-L: blocks 18-23; beats BitFit / deeper / shallower). 0 = frozen.
+        # Unfreeze the last K DINOv3 *semantic stages* (size-adaptive; stage boundaries from each
+        # variant's out_indices, mirrored below): the derived unfreeze_bb_last_n block count is
+        # what birefnet2.py / model_optim.py consume. 0 = fully frozen.
         self.unfreeze_bb_last_stages = 1
-        self.bb_lr_mult = 0.05      # LR mult for unfrozen bb blocks (3-seed sweep: 0.05 > 0.10/0.03/0.01)
+        self.bb_lr_mult = 0.05      # LR mult for unfrozen bb blocks (locked, do not re-sweep)
         dino_v3_to_out_indices = {
             'dino_v3_s': (3, 5, 7, 11), 'dino_v3_s_plus': (3, 5, 7, 11), 'dino_v3_b': (3, 5, 7, 11),
             'dino_v3_l': (5, 11, 17, 23), 'dino_v3_h_plus': (7, 15, 23, 31), 'dino_v3_7b': (9, 19, 29, 39),

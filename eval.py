@@ -98,9 +98,8 @@ def do_eval(args):
         # Load previously stored rows from existing log file
         all_rows = _load_existing_rows(log_path, field_names)  # method_name -> row_list
         if args.shard:
-            # Lane mode: this process owns a disjoint model shard. Rows go to a transient
-            # lossless JSON part; the canonical log is written only by the single-process
-            # --merge after the stage barrier, so N concurrent lanes never share a mutable file.
+            # Lane mode: this process owns a disjoint model shard; rows go to a transient lossless
+            # JSON part, and only the single-process --merge after the barrier writes the canonical log.
             os.makedirs(PARTS_DIR, exist_ok=True)
             part_path = os.path.join(PARTS_DIR, f'{data_name}_{args.shard_k}.part')
             own_rows = {}
@@ -116,9 +115,8 @@ def do_eval(args):
         for model_name in args.model_lst:
             pred_paths = [p.replace(args.gt_root, os.path.join(args.pred_root, model_name)).replace('/gt/', '/') for p in gt_paths]
 
-            # Skip already-evaluated methods (match by exact method name from log).
-            # Safe because inference is deterministic: same method name → same ckpt → identical preds.
-            # Escape hatch: --force re-evaluates all; or delete the log file for a fresh start.
+            # Skip already-evaluated methods (exact-name match; deterministic inference => same
+            # name, identical preds). --force re-evaluates; deleting the log gives a fresh start.
             if not args.force and model_name in skip_rows:
                 print(f'\tSkipping model (already evaluated): {model_name}')
                 continue

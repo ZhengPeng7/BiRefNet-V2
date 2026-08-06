@@ -65,10 +65,8 @@ from configs.config import config  # noqa: E402
 _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 _STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
-# Which backbone feature index to use. SCF training uses x2 (index 1 in the
-# 4-tuple returned by the backbone, i.e. block 11 for DINOv3-L @ out_indices
-# (5, 11, 17, 23)). Keeping this aligned guarantees the evaluation space is
-# identical to the SCF training signal.
+# Backbone feature index: SCF training uses x2 (index 1 of the backbone 4-tuple; block 11 for
+# DINOv3-L) — keeping this aligned makes the evaluation space identical to the SCF signal.
 _FEAT_IDX = 1
 
 

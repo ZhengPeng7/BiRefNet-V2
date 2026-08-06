@@ -4,7 +4,6 @@ import math
 class ConfigTrain:
     def __init__(self, base) -> None:
         self.lr = 3e-4 * math.sqrt(base.global_batch_size / 8)
-        # Ablation (2026-04): Muon (.914-.918) removed.
         self.optimizer = ['AdamW', 'Lion'][1]
         self.epoch_st = 1
         self.grad_clip_norm = 10.0
@@ -16,7 +15,6 @@ class ConfigTrain:
 
         # LR schedule: list of phase dicts, combined via SequentialLR.
         # Phase 'epochs': 'warmup' | int | float in (0,1) | omitted (= rest).
-        # Ablation (2026-04, exps-final_ablation/): CosineRestarts (.920) removed.
         self.lr_schedule = [
             [_warmup, _cosine_annealing],                                                           # 0: Warmup + Cosine (default)
             [_warmup, {'type': 'ConstantLR', 'epochs': 0.8, 'factor': 1.0}, _cosine_annealing],     # 1: Warmup + Stable + Decrease (s=0.8)

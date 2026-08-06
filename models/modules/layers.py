@@ -140,9 +140,8 @@ class SemanticallyGuidedGateWindowAttn(nn.Module):
         nn.init.zeros_(self.out_proj.weight)
 
     def _sdpa(self, q, k, v):
-        # q/k/v arrive in fp32 (the q/kv-proj LayerNorm is autocast-promoted); fp32 forces SDPA onto
-        # the math backend, which materializes the full score matrix. Cast to the autocast dtype so
-        # the flash / memory-efficient backend runs (no materialization).
+        # q/k/v arrive fp32 (q/kv-proj LayerNorm is autocast-promoted), forcing SDPA onto the math
+        # backend (full score matrix); cast to the autocast dtype so flash/mem-efficient runs.
         if torch.is_autocast_enabled('cuda'):
             dt = torch.get_autocast_dtype('cuda')
             q, k, v = q.to(dt), k.to(dt), v.to(dt)

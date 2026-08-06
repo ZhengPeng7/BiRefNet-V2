@@ -49,9 +49,8 @@ def carve(pred, img, lo=0.1, hi=0.9, margin=1.5, min_area_frac=2e-4, enclosed_on
     n, lab, stats, _ = cv2.connectedComponentsWithStats(cand, connectivity=8)
     min_area = min_area_frac * pred.size
     if enclosed_only:
-        # Outer background = pred-bg region connected to the image border; a
-        # candidate is a hole only if fully surrounded by predicted FG (its
-        # 1-px dilation never touches outer bg). Protects boundary-strip FG.
+        # Outer background = pred-bg connected to the image border; a candidate is a hole only if
+        # its 1-px dilation never touches outer bg (fully FG-enclosed) — protects boundary-strip FG.
         bg = (pred <= 0.5).astype(np.uint8)
         nb, bl = cv2.connectedComponents(bg, connectivity=8)
         border_ids = set(np.unique(np.concatenate([bl[0], bl[-1], bl[:, 0], bl[:, -1]]))) - {0}

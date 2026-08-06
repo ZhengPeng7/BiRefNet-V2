@@ -80,11 +80,9 @@ class MyData(data.Dataset):
             j = random.randrange(self._num_samples)
             if j == avoid_index:
                 j = (j + random.randrange(1, self._num_samples)) % self._num_samples
-        # Always decode the bg from disk (native -> PIL-resized below), even under load_all:
-        # its cache is cv2-resized to data_size, so reusing it here would make bg-replacement
-        # diverge byte-wise from the non-load_all baseline. Re-decoding one bg (only when
-        # bg-replacement fires) keeps load_all byte-identical; per-sample main-image decode
-        # stays eliminated.
+        # Always decode the bg from disk even under load_all: its cache is cv2-resized to
+        # data_size, so reusing it would diverge byte-wise from the non-load_all baseline.
+        # Only the (rare) bg-replacement path re-decodes; main-image decode stays eliminated.
         bg = path_to_image(self.image_paths[j], size=None, color_type='rgb')
         bg = bg.convert('RGB')
         if bg.size != size_wh:

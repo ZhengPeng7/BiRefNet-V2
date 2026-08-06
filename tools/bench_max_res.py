@@ -52,9 +52,8 @@ def try_train_step(model, bs: int, resolution: int) -> tuple[bool, float]:
     except torch.cuda.OutOfMemoryError:
         return False, -1.0
     finally:
-        # `del locals()[name]` is a no-op in CPython — rebind explicitly so the big
-        # tensors (incl. grad_tensors, which holds refs into `out`) are actually
-        # released before cache cleanup.
+        # `del locals()[name]` is a no-op in CPython — rebind explicitly so the big tensors
+        # (incl. grad_tensors, which holds refs into `out`) release before cache cleanup.
         x = gts = out = grad_tensors = loss = None  # noqa: F841
         model.zero_grad(set_to_none=True)
         gc.collect()

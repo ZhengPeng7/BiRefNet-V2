@@ -28,9 +28,8 @@ def init_models_optimizers(train_loader, args, device):
         # torch==2.9.x has a warning of legacy deprecation on this, but fixed in 2.10.0.
         torch.set_float32_matmul_precision('high')
 
-    # Split a low-LR group (bb_lr_mult) for unfrozen backbone blocks only when unfreeze_bb_last_n > 0;
-    # otherwise a single group (byte-identical to pre-unfreeze behavior). is_bb strips
-    # torch.compile's _orig_mod. prefix and keys on the backbone attribute name.
+    # Low-LR group (bb_lr_mult) only when unfreeze_bb_last_n > 0; otherwise a single group
+    # (byte-identical to pre-unfreeze). is_bb strips _orig_mod. and keys on the backbone attr name.
     if config.unfreeze_bb_last_n > 0:
         is_bb = lambda n: n.replace('_orig_mod.', '').startswith('bb.')
         trainable = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
@@ -46,7 +45,6 @@ def init_models_optimizers(train_loader, args, device):
     elif config.optimizer == 'Lion':
         from lion_pytorch import Lion
         optimizer = Lion(param_groups, lr=config.lr, weight_decay=0.01, use_triton=True)
-    # Ablation (2026-04): Muon optimizer (.914-.918) removed — far below Lion baseline .926.
     lr_scheduler = build_lr_scheduler(
         optimizer,
         phases=config.lr_schedule,

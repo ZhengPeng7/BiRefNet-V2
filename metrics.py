@@ -21,9 +21,8 @@ _DEFAULT_SCALAR = np.float64(-1)
 _DEFAULT_CURVE = {'curve': np.array([_DEFAULT_SCALAR]), 'adp': _DEFAULT_SCALAR}
 _DEFAULT_CURVE_NO_ADP = {'curve': np.array([_DEFAULT_SCALAR])}
 
-# Metrics sharing the identical, pure `_prepare_data(pred, gt)`: computed ONCE per image and
-# passed to all (byte-identical, avoids 4x redundant float64 normalization of large maps).
-# Matting metrics (different prep), MBA (raw) and HCE are excluded.
+# Metrics sharing the identical pure `_prepare_data(pred, gt)`: computed ONCE per image and
+# passed to all (byte-identical, avoids redundant float64 prep). Matting/MBA/HCE excluded (different prep).
 _SEG_PREP_KEYS = frozenset({'F', 'MAE', 'S', 'E', 'WF', 'MSE', 'Dice', 'IoU', 'BIoU'})
 
 
@@ -906,9 +905,7 @@ class BIoUMeasure:
         return dict(biou=dict(curve=biou))
 
 
-# ============================================================
-# Matting-specific metrics (P3M convention)
-# ============================================================
+# ─── Matting-specific metrics (P3M convention) ───
 
 class SADMeasure:
     _STATE_ATTRS = ('sads',)

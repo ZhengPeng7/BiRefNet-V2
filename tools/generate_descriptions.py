@@ -192,9 +192,8 @@ def main():
     if not args.dry_run:
         model, processor = load_model(args.model_id, args.max_pixels, args.min_pixels)
 
-    # All completed entries live in `merged` from the start, so every (periodic or
-    # final) save rewrites the FULL completed set — the old append-as-reached list
-    # lost later-ordered completed entries when a resumed run crashed mid-way.
+    # Every (periodic or final) save rewrites the FULL completed set from `merged` — an
+    # append-as-reached list would lose later-ordered entries when a resumed run crashes.
     merged = dict(existing)
 
     def _save() -> int:

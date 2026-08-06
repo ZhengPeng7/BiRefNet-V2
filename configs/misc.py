@@ -4,9 +4,8 @@ import os
 class ConfigMisc:
     def __init__(self, base) -> None:
         self.verbose_eval = True
-        # Eval-only glibc malloc tuning: keep freed ~100MB float64 temporaries in the process heap
-        # instead of returning them to the kernel (metric kernels churn many per large image).
-        # ~1.9x faster, byte-identical metrics; costs held RSS (~12GB @ 8 workers). False = stock glibc.
+        # Eval-only glibc malloc tuning: keep freed large float64 temporaries in the process heap
+        # instead of returning them to the kernel (byte-identical metrics; costs held RSS). False = stock glibc.
         self.eval_malloc_tuning = True
         # Dev tool: wrap Trainer with PerformanceProfiler (utils/logger.py). Off by default
         # (byte-identical); enable via scripts/profile_train.sh which sets PROFILE_TRAINING=1.

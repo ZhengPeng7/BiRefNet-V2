@@ -34,10 +34,9 @@ TASK_TO_FIELDS = {
     'PolypSeg':   ["Dataset", "Method", "meanDice", "meanIoU", "wFmeasure", "Smeasure", "maxEm", "MAE", "maxFm", "meanFm", "meanEm", "adpEm", "adpFm", "mBA", "maxBIoU", "meanBIoU"],
 }
 
-# Per-task RANKING testsets. NOTE: deliberately a SUBSET of the evaluated testsets in
-# configs/task.py for some tasks (common benchmark exclusions): COD drops CHAMELEON,
-# HRSOD keeps only DAVIS-S/TE-HRSOD/TE-UHRSD. Excluded sets are still evaluated and
-# logged by eval.sh — they just do not enter the ranking mean (printed at runtime).
+# Per-task RANKING testsets — deliberately a SUBSET of the evaluated sets in configs/task.py
+# (common benchmark exclusions: COD drops CHAMELEON; HRSOD keeps DAVIS-S/TE-HRSOD/TE-UHRSD).
+# Excluded sets are still evaluated and logged by eval.sh; they just skip the ranking mean.
 TASK_TO_TESTSETS = {
     'DIS5K':      ['DIS-VD', 'DIS-TE1', 'DIS-TE2', 'DIS-TE3', 'DIS-TE4'],
     'COD':        ['CHAMELEON', 'NC4K', 'TE-CAMO', 'TE-COD10K'][1:],

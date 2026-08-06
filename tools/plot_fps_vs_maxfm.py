@@ -49,8 +49,7 @@ plt.rcParams['axes.spines.top'] = False
 plt.rcParams['legend.frameon'] = False
 
 
-# ── Data: (fps, DIS-VD maxFm, swept resolution R) per system ─────────────────
-# The 1024 point (R=1024) is the shared full-model anchor for A/C/D.
+# ── Data: (fps, DIS-VD maxFm, swept R) per system; R=1024 = shared anchor of A/C/D ──
 # Encoding: COLOR (+ line style) = regime; MARKER SHAPE = swept resolution R.
 SYSTEMS = {
     'C': dict(color='#B64342', ls='-',  lw=1.7,
@@ -146,10 +145,8 @@ def main():
     axins.set_facecolor('white')
     ax.indicate_inset_zoom(axins, edgecolor='#999999', lw=0.7, alpha=0.9)
 
-    # Legend strip above the axes (frameless, 8 pt body tier), two blocks:
-    # rows 1-2 = regimes (color + line style), row 3 = resolution R (marker shape).
-    # Handle order (C, D, A, B) + column-major fill => visual reading order
-    # (row-wise) is C, A / D, B: Synced, Decoupled, Reverse-dec., floor.
+    # Legend strip above the axes (frameless, 8 pt): rows 1-2 = regimes, row 3 = R markers.
+    # Handle order (C, D, A, B) + column-major fill => row-wise reading order C, A / D, B.
     regime_handles = []
     for key in ('C', 'D', 'A', 'B'):
         s = SYSTEMS[key]

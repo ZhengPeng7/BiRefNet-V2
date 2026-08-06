@@ -84,9 +84,8 @@ def inference(model, data_loader_test, pred_root, method, testset, gt_sizes, dev
 
 
 def main(args):
-    # Accelerator handles plain `python` and torchrun launches identically. even_batches=False
-    # is critical: it disables DistributedSampler's duplicate-sample padding (a training-only
-    # need) — with padding, two ranks could write the same output file.
+    # Accelerator handles plain `python` and torchrun identically. even_batches=False is critical:
+    # DistributedSampler's duplicate-sample padding could make two ranks write the same output file.
     accelerator = Accelerator(dataloader_config=DataLoaderConfiguration(even_batches=False))
     device = accelerator.device
 
@@ -174,9 +173,8 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
     if args.ckpt_folder is None:
-        # Lazy default (the old eager glob default crashed with IndexError whenever
-        # ckpts/ was absent, even for --ckpt runs): latest ckpts/* folder if present,
-        # else '' = --ckpt mode. Explicit --ckpt_folder (incl. '') is respected as before.
+        # Lazy default: latest ckpts/* folder if present, else '' = --ckpt mode; explicit
+        # --ckpt_folder (incl. '') is respected. (Eager glob here crashed when ckpts/ was absent.)
         folders = sorted(glob(os.path.join('ckpts', '*')))
         args.ckpt_folder = folders[-1] if folders else ''
     if not args.ckpt_folder and not args.ckpt:
