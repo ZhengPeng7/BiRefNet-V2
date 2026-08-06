@@ -106,7 +106,7 @@ def probe_infer(model, res: int) -> dict:
 
 
 def _fmt(p: dict) -> str:
-    return (f"OK  peak {p['peak_mb']} MB" if p['ok'] else f"FAIL ({p['reason']})") + f"  ({p['seconds']}s)"
+    return (f"OK  peak {p['peak_mb']} MiB" if p['ok'] else f"FAIL ({p['reason']})") + f"  ({p['seconds']}s)"
 
 
 def find_max_res(probe_fn, ladder: list[int], label: str) -> dict:
@@ -221,7 +221,7 @@ def main():
             peak = torch.cuda.max_memory_allocated() / (1024 ** 2)
             curve.append({'res': res, 'fps': round(fps, 2) if fps else None,
                           'peak_mb': round(peak, 1), 'runs': args.fps_runs})
-            print(f"  {res}x{res}: {curve[-1]['fps']} FPS, peak {curve[-1]['peak_mb']} MB")
+            print(f"  {res}x{res}: {curve[-1]['fps']} FPS, peak {curve[-1]['peak_mb']} MiB")
         results['fps_curve_bs1_bf16'] = curve
         dump()
 
@@ -245,7 +245,7 @@ def main():
         peak = next((p['peak_mb'] for p in r['probes'] if p['ok'] and p['res'] == r['max_ok']), None)
         why = r.get('fail_reason') or 'n/a'
         return (f"- {label}: **{r['max_ok']}** "
-                f"(first fail {r['first_fail']}: {why}; peak {peak} MB at max)")
+                f"(first fail {r['first_fail']}: {why}; peak {peak} MiB at max)")
 
     for bs in args.train_bs:
         lines.append(summary_line(f'max trainable res (bs={bs})',
@@ -253,7 +253,7 @@ def main():
     lines.append(summary_line('max inference res (bs=1)',
                               results['max_inference_resolution']['bs1']))
     if 'fps_curve_bs1_bf16' in results:
-        lines += ['', '| res | FPS | peak MB |', '|---|---|---|']
+        lines += ['', '| res | FPS | peak MiB |', '|---|---|---|']
         lines += [f"| {p['res']} | {p['fps']} | {p['peak_mb']} |" for p in results['fps_curve_bs1_bf16']]
     out_md = bu.DATA_DIR / f'max_res_detailed_{tag}.md'
     out_md.write_text('\n'.join(lines) + '\n')

@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """FPS vs maxFm — resolution / IR trade-off plot for the BiRefNet2 TPAMI paper (Fig.8).
 
-Four RE-TRAINED deployment regimes from the res_mechanism group (2026-07-19): every
-(backbone_size x ir_size) combination is trained FROM SCRATCH on the final locked
-architecture, so the decoupled/no-IR points are real trained models — not the earlier
-inference-only re-runs of one 1024 ckpt (which collapsed off-resolution).
+Four RE-TRAINED deployment regimes from the rebuild_all_from_zero figres cells
+(complete N=2 per swept point since 2026-08-06): every (backbone_size x ir_size)
+combination is trained FROM SCRATCH on the final locked architecture, so the
+decoupled/no-IR points are real trained models — not inference-only re-runs of one
+1024 ckpt (which collapsed off-resolution).
 
-  C  Synced        size = IR = R                 — recommended deployment curve
-  A  Decoupled     size = R,  IR @ 1024          — cheap backbone, full-res detail stream
-  D  Reverse-dec.  size @ 1024, IR = R           — full backbone, cheap detail stream
-  B  Synced no-IR  size = IR = R, dec_ipt=False  — IR-off floor (OR still on)
+  C  Synced        size = IR = R   figres_synced_{384,512,768}
+  A  Decoupled     size = R, IR @ 1024   figres_input_down_ir1024_*
+  D  Reverse-dec.  size @ 1024, IR = R   figres_ir_down_input1024_*
+  B  Synced no-IR  size = IR = R, dec_ipt=False   figres_synced_no_ir_* (OR still on)
 
-R in {768, 512, 384}; the 1024 anchor (A/C/D converge = full model) is the released
-canonical fish_d_2 ep32 (DIS-VD maxFm .932); B_1024 = fig_retrain/L0_lo_ir (.916).
-Accuracy = DIS-VD maxFm, per-run-top2 mean (ablation-standard: validation-set only).
-FPS = local RTX 5090, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed;
-decoupled/no-IR configs measured in one consistent session (tools bench_res_mech).
+R in {768, 512, 384}; the 1024 anchor (A/C/D converge = full model) is the
+full_model_default pool (N=5, .9316); B_1024 = loo_wo_inward_reference (N=4, .9170)
+— the same wave's no-IR training at 1024. Accuracy = DIS-VD maxFm, per-run-top2
+mean (this figure's protocol; recompute via tools/dis_stats_core.py --agg top2).
+FPS = local RTX 5090, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed
+(2026-07; architecture unchanged since, so the axis remains valid).
 
 Layout: slim single-column panel (~3.5"), log-scale per-image-runtime axis (ms =
 1000/FPS; full-model anchor at the slow/right end), per-point resolution annotation.
@@ -53,16 +55,16 @@ plt.rcParams['legend.frameon'] = False
 SYSTEMS = {
     'C': dict(color='#B64342', ls='-',  lw=1.7,
               label='input == IR input == $R$',
-              pts=[(18.02, .932, 1024), (32.56, .9220, 768), (63.36, .9105, 512), (88.53, .8990, 384)]),
+              pts=[(18.02, .9316, 1024), (32.56, .9258, 768), (63.36, .9123, 512), (88.53, .9030, 384)]),
     'A': dict(color='#2E8B94', ls='--', lw=1.4,
               label='input == $R$,  IR input == 1024',
-              pts=[(18.02, .932, 1024), (24.63, .9285, 768), (30.95, .9207, 512), (33.48, .9173, 384)]),
+              pts=[(18.02, .9316, 1024), (24.63, .9225, 768), (30.95, .9180, 512), (33.48, .9148, 384)]),
     'D': dict(color='#D98A2B', ls='-.', lw=1.4,
               label='input == 1024,  IR input == $R$',
-              pts=[(18.02, .932, 1024), (21.51, .9267, 768), (25.30, .9230, 512), (26.41, .9175, 384)]),
+              pts=[(18.02, .9316, 1024), (21.51, .9267, 768), (25.30, .9243, 512), (26.41, .9183, 384)]),
     'B': dict(color='#8A8F96', ls=':',  lw=1.3,
               label='input == $R$,  IR off  (floor)',
-              pts=[(25.72, .916, 1024), (46.37, .9093, 768), (84.93, .8870, 512), (112.47, .8642, 384)]),
+              pts=[(25.72, .9170, 1024), (46.37, .9083, 768), (84.93, .8847, 512), (112.47, .8615, 384)]),
 }
 
 R2MARKER = {1024: 'o', 768: 'D', 512: 's', 384: '^'}

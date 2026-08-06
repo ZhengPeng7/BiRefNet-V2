@@ -15,6 +15,9 @@ class Config:
         self.batch_size = 4       # per-GPU, adjusted at runtime by train.py based on num_gpus
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2]
         self.compile = True
+        # inference.py only. Compiled preds are not byte-identical to eager (~.001 metric drift)
+        # -> keep off for evals; auto-off at variable resolution (--resolution None).
+        self.compile_inference = False
         self.precisionHigh = True
 
         # Project-level path settings (auto-detect platform by file path)

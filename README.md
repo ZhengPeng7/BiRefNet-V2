@@ -12,7 +12,7 @@
 ## Installation
 
 ```bash
-conda create -n birefnet python=3.11 -y && conda activate birefnet
+conda create -n birefnet python=3.12 -y && conda activate birefnet
 pip install -r requirements.txt
 ```
 

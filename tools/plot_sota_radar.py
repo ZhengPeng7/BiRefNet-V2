@@ -4,7 +4,7 @@
 One metric (S_m) on 11 axes (DIS5K + HRSOD + COD), three lines:
     - per-task specialist (DiffDIS / PGNet / ZoomNeXt)
     - BiRefNet (v1)
-    - BiRefNet 2 (Ours)
+    - BiRefNet-v2 (Ours)
 
 Designed for single-column figure environment in IEEE TPAMI (~3.5" wide);
 source figsize is set to the target physical width so LaTeX renders
@@ -40,16 +40,16 @@ plt.rcParams['legend.frameon'] = False
 # ── Data ─────────────────────────────────────────────────────────────────────
 TESTSETS = [
     # (key, display, task)
-    ('DIS-TE1',   'DIS1',     'DIS'),
-    ('DIS-TE2',   'DIS2',     'DIS'),
-    ('DIS-TE3',   'DIS3',     'DIS'),
-    ('DIS-TE4',   'DIS4',     'DIS'),
+    ('DIS-TE1',   'DIS-TE1',  'DIS'),
+    ('DIS-TE2',   'DIS-TE2',  'DIS'),
+    ('DIS-TE3',   'DIS-TE3',  'DIS'),
+    ('DIS-TE4',   'DIS-TE4',  'DIS'),
     ('DIS-VD',    'DIS-VD',   'DIS'),
     ('DAVIS-S',   'DAVIS-S',  'HRSOD'),
-    ('HRSOD-TE',  'HRSOD',    'HRSOD'),
-    ('UHRSD-TE',  'UHRSD',    'HRSOD'),
-    ('CAMO-TE',   'CAMO',     'COD'),
-    ('COD10K-TE', 'COD10K',   'COD'),
+    ('HRSOD-TE',  'HRSOD-TE', 'HRSOD'),
+    ('UHRSD-TE',  'UHRSD-TE', 'HRSOD'),
+    ('CAMO-TE',   'CAMO-TE',  'COD'),
+    ('COD10K-TE', 'COD10K-TE','COD'),
     ('NC4K',      'NC4K',     'COD'),
 ]
 SPECIALIST = {'DIS': 'DiffDIS', 'HRSOD': 'PGNet', 'COD': 'ZoomNeXt'}
@@ -93,7 +93,7 @@ LINE = {
     'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.2, lw=1.3, z=4,
                        label='BiRefNet'),
     'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=5.2, lw=1.8, z=5,
-                       label='BiRefNet 2 (Ours)'),
+                       label='BiRefNet-v2 (Ours)'),
 }
 
 

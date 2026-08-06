@@ -22,7 +22,20 @@ mixed_dtype = {'fp16': torch.float16, 'bf16': torch.bfloat16}.get(config.mixed_p
 autocast_ctx = torch.amp.autocast(device_type='cuda', dtype=mixed_dtype) if mixed_dtype else nullcontext()
 
 
-def inference(model, data_loader_test, pred_root, method, testset, device=0, use_async_save=True, show_progress=True):
+def read_gt_sizes(label_paths, max_workers=16):
+    """(h, w) per GT path, EXIF-corrected: cv2 downstream applies EXIF, so the raw PIL header
+    size would swap h/w for the 4 rotated orientations."""
+    def one(path):
+        with Image.open(path) as im:
+            w, h = im.size
+            if im.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+                w, h = h, w
+        return path, (h, w)
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        return dict(executor.map(one, label_paths))
+
+
+def inference(model, data_loader_test, pred_root, method, testset, gt_sizes, device=0, use_async_save=True, show_progress=True):
     model_training = model.training
     if model_training:
         model.eval()
@@ -44,12 +57,7 @@ def inference(model, data_loader_test, pred_root, method, testset, device=0, use
             scaled_preds = model(inputs)[-1].float().sigmoid()
 
         for idx_sample in range(scaled_preds.shape[0]):
-            with Image.open(label_paths[idx_sample]) as gt_im:
-                w, h = gt_im.size
-                # PIL header size is raw; cv2 (rest of the pipeline) applies EXIF
-                # orientation. Swap for the 4 rotated orientations to match.
-                if gt_im.getexif().get(0x0112, 1) in (5, 6, 7, 8):
-                    w, h = h, w
+            h, w = gt_sizes[label_paths[idx_sample]]
             res = F.interpolate(
                 scaled_preds[idx_sample].unsqueeze(0),
                 size=(h, w),
@@ -95,6 +103,7 @@ def main(args):
             print(f'Undefined model: {config.model}.')
         return
     model = model.to(device)
+    base_model = model
     weights_lst = sorted(
         glob(os.path.join(args.ckpt_folder, '*.pth')) if args.ckpt_folder else [args.ckpt],
         key=lambda x: int(m.group(1)) if (m := re.search(r'epoch_(\d+)\.pth$', x)) else -1,
@@ -115,20 +124,30 @@ def main(args):
             print(f"Exception: {type(e).__name__} at line {e.__traceback__.tb_lineno} of {__file__}: {e}")
         data_size = config.max_size
 
+    # Variable per-image shapes (--resolution None) would recompile per image -> fixed-size only.
+    # Reloads must target base_model: OptimizedModule would prefix state_dict keys with _orig_mod.
+    if config.compile_inference:
+        if data_size is not None:
+            model = torch.compile(model, mode='default')
+        elif accelerator.is_main_process:
+            print('compile_inference auto-disabled: variable input resolution would recompile per image.')
+
     for testset in args.testsets.split('+'):
         if accelerator.is_main_process:
             print(f'>>>> Testset: {testset}...')
+        dataset_test = MyData(testset, data_size=data_size, is_train=False)
         data_loader_test = torch.utils.data.DataLoader(
-            dataset=MyData(testset, data_size=data_size, is_train=False),
+            dataset=dataset_test,
             batch_size=config.batch_size_valid, shuffle=False, num_workers=config.num_workers, pin_memory=True
         )
         data_loader_test = accelerator.prepare(data_loader_test)
+        gt_sizes = read_gt_sizes(dataset_test.label_paths)
         for weights in weights_lst:
             if accelerator.is_main_process:
                 print(f'\tInferencing {weights}...')
             state_dict = torch.load(weights, map_location='cpu', weights_only=True)
             state_dict = check_state_dict(state_dict)
-            model.load_state_dict(state_dict)
+            base_model.load_state_dict(state_dict)
             method = '--'.join(w.removesuffix('.pth') for w in weights.split(os.sep)[-2:])
             # Suffix marks NON-default resolution; default is config.max_size (task-dependent,
             # e.g. (2560, 1440) for General-2K), not a hardcoded (1024, 1024).
@@ -136,7 +155,7 @@ def main(args):
                 method += f"-reso_{'x'.join(map(str, data_size))}"
             inference(
                 model, data_loader_test=data_loader_test, pred_root=args.pred_root,
-                method=method, testset=testset, device=device,
+                method=method, testset=testset, gt_sizes=gt_sizes, device=device,
                 show_progress=accelerator.is_main_process,
             )
 
