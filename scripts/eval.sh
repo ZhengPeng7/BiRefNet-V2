@@ -1,15 +1,7 @@
 #!/bin/bash
 # Example: ./scripts/eval.sh e_preds ckpts/BiRefNet2
-# CPU-only evaluation. Testsets run as SERIAL STAGES; inside a stage, EVAL_LANES
-# parallel lanes split the ckpt list into disjoint shards (each lane writes its own
-# transient .eval_parts/ table -> no shared mutable file, no locking), then a barrier
-# waits for all lanes and a single-process merge rebuilds the canonical
-# e_results/{testset}_eval.log (byte-deterministic regardless of lane timing).
-#   EVAL_LANES   (default 4): lanes per stage; 1 = legacy fully-serial behavior
-#   EVAL_WORKERS (default 8): metric workers per lane; LANES x WORKERS ~= free cores
-#     (leave ~8 cores for the training dataloaders when eval overlaps a training run)
-# Lane consoles (progress bars / status lines) go to e_logs/{testset}_eval_{k}.log;
-# the terminal shows only stage-level status plus each merged result table.
+# CPU-only evaluation, testsets in series; per-testset console (progress bars) goes to
+# e_logs/{testset}_eval.log, the terminal shows stage lines + result tables.
 
 pred_root=${1:-e_preds}
 ckpt_folder=${2:-$(python3 -c "from glob import glob; import os; print(sorted(glob(os.path.join('ckpts', '*')))[-1])")}
@@ -28,27 +20,28 @@ case "${task}" in
     'PolypSeg') metrics='Dice+IoU+WF+S+E+MAE' ;;
 esac
 
-EVAL_LANES="${EVAL_LANES:-4}"
-EVAL_WORKERS="${EVAL_WORKERS:-8}"
+# Default workers = per-2-GPU-slot CPU share minus the overlapping next run's training
+# dataloaders (2 DDP procs x config.num_workers): training outranks eval. cgroup quota, not nproc.
+cores=$(nproc)
+if [ -r /sys/fs/cgroup/cpu.max ]; then
+    read -r q p < /sys/fs/cgroup/cpu.max && [ "${q}" != "max" ] && cores=$(( q / p ))
+elif [ -r /sys/fs/cgroup/cpu/cpu.cfs_quota_us ]; then
+    q=$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us); p=$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us)
+    [ "${q}" -gt 0 ] && cores=$(( q / p ))
+fi
+gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU'); gpus=${gpus:-0}
+pairs=$(( gpus > 2 ? gpus / 2 : 1 ))
+train_loaders=$(python3 -c "from configs.config import config; print(2 * config.num_workers)")
+workers=$(( cores / pairs - train_loaders )); [ "${workers}" -lt 1 ] && workers=1
+EVAL_WORKERS="${EVAL_WORKERS:-${workers}}"
 
+mkdir -p e_logs
 for testset in ${testsets}; do
-    if [ "${EVAL_LANES}" -le 1 ]; then
-        python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder} --num_workers ${EVAL_WORKERS}
-    else
-        mkdir -p e_logs
-        echo "[eval] ${testset}: ${EVAL_LANES} lanes x ${EVAL_WORKERS} workers ($(date +%H:%M:%S))"
-        pids=()
-        for k in $(seq 1 "${EVAL_LANES}"); do
-            python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder} \
-                --num_workers ${EVAL_WORKERS} --shard "${k}/${EVAL_LANES}" \
-                > "e_logs/${testset}_eval_${k}.log" 2>&1 &
-            pids+=($!)
-        done
-        st=0
-        for pid in "${pids[@]}"; do wait "${pid}" || st=$?; done   # stage barrier
-        [ "${st}" -ne 0 ] && echo "[eval] ${testset}: a lane exited ${st} (see e_logs/); merging finished shards." >&2
-        python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder} --merge
-    fi
+    echo "[eval] ${testset}: ${EVAL_WORKERS} workers ($(date +%H:%M:%S))"
+    python eval.py --pred_root ${pred_root} --data_lst ${testset} --metrics ${metrics} --ckpt_folder ${ckpt_folder} \
+        --num_workers ${EVAL_WORKERS} > "e_logs/${testset}_eval.log" 2>&1 \
+        || echo "[eval] ${testset}: eval.py exited $? (see e_logs/${testset}_eval.log)" >&2
+    [ -f "e_results/${testset}_eval.log" ] && cat "e_results/${testset}_eval.log"
 done
 
 echo Evaluation finished at $(date)

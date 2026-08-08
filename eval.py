@@ -1,5 +1,4 @@
 import os
-import json
 import argparse
 from glob import glob
 import prettytable as pt
@@ -65,9 +64,6 @@ def _build_and_save_table(log_path, field_names, all_rows):
     return tb
 
 
-# Transient per-lane shard row tables; --merge folds them into the canonical log then deletes them.
-PARTS_DIR = '.eval_parts'
-
 TASK_TO_FIELD_NAMES = {
     'DIS5K': ["Dataset", "Method", "maxFm", "wFmeasure", 'MAE', "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", 'mBA', 'maxBIoU', 'meanBIoU'],
     'COD': ["Dataset", "Method", "Smeasure", "wFmeasure", "meanFm", "meanEm", "maxEm", 'MAE', "maxFm", "adpEm", "adpFm", "HCE", 'mBA', 'maxBIoU', 'meanBIoU'],
@@ -97,19 +93,6 @@ def do_eval(args):
 
         # Load previously stored rows from existing log file
         all_rows = _load_existing_rows(log_path, field_names)  # method_name -> row_list
-        if args.shard:
-            # Lane mode: this process owns a disjoint model shard; rows go to a transient lossless
-            # JSON part, and only the single-process --merge after the barrier writes the canonical log.
-            os.makedirs(PARTS_DIR, exist_ok=True)
-            part_path = os.path.join(PARTS_DIR, f'{data_name}_{args.shard_k}.part')
-            own_rows = {}
-            if os.path.exists(part_path):
-                with open(part_path) as f:
-                    own_rows = json.load(f)
-            skip_rows = {**all_rows, **own_rows}  # resume: canonical + own unfinished part
-            all_rows, out_path = own_rows, part_path
-        else:
-            skip_rows, out_path = all_rows, log_path
 
         tb = None
         for model_name in args.model_lst:
@@ -117,7 +100,7 @@ def do_eval(args):
 
             # Skip already-evaluated methods (exact-name match; deterministic inference => same
             # name, identical preds). --force re-evaluates; deleting the log gives a fresh start.
-            if not args.force and model_name in skip_rows:
+            if not args.force and model_name in all_rows:
                 print(f'\tSkipping model (already evaluated): {model_name}')
                 continue
 
@@ -151,38 +134,10 @@ def do_eval(args):
             all_rows[model_name] = [data_name, model_name] + scores
 
             # Incremental save after each model so a Ctrl-C doesn't lose completed results.
-            if args.shard:
-                with open(out_path, 'w') as f:
-                    json.dump(all_rows, f, indent=1)
-            else:
-                tb = _build_and_save_table(out_path, field_names, all_rows)
+            tb = _build_and_save_table(log_path, field_names, all_rows)
 
         if tb is not None:
             print(tb)
-
-
-def do_merge(args):
-    """Fold all transient shard part-tables into the canonical {testset}_eval.log.
-
-    Run once per testset stage after every lane finished (the barrier). The table is
-    rebuilt sorted by _sort_key, so the merged log is byte-deterministic regardless of
-    lane count or completion order. Parts are deleted on success."""
-    os.makedirs(args.save_dir, exist_ok=True)
-    field_names = TASK_TO_FIELD_NAMES.get(config.task, TASK_TO_FIELD_NAMES['Others'])
-    for data_name in args.data_lst.split('+'):
-        log_path = os.path.join(args.save_dir, f'{data_name}_eval.log')
-        merged = _load_existing_rows(log_path, field_names)
-        part_paths = sorted(glob(os.path.join(PARTS_DIR, f'{data_name}_*.part')))
-        for part_path in part_paths:
-            with open(part_path) as f:
-                merged.update(json.load(f))
-        if not merged:
-            print(f'[merge] {data_name}: no rows to merge.')
-            continue
-        print(_build_and_save_table(log_path, field_names, merged))
-        for part_path in part_paths:
-            os.remove(part_path)
-        print(f'[merge] {data_name}: folded {len(part_paths)} part(s) into {log_path} ({len(merged)} rows).')
 
 
 if __name__ == '__main__':
@@ -195,8 +150,6 @@ if __name__ == '__main__':
     parser.add_argument('--ckpt_folder', type=str, default=None, help='Only evaluate methods from this ckpt folder (matches inference.py --ckpt_folder)')
     parser.add_argument('--force', action='store_true', help='Re-evaluate all methods, even if already in log file (default: skip methods whose method name is already in the log)')
     parser.add_argument('--num_workers', type=int, default=8, help='process-pool size for per-image metric computation')
-    parser.add_argument('--shard', type=str, default='', help="'K/N': evaluate only the K-th of N disjoint model shards; rows go to .eval_parts/ (lane mode; console meant to be redirected to e_logs/)")
-    parser.add_argument('--merge', action='store_true', help='fold .eval_parts/ shard rows into the canonical log (run once after all lanes of the stage finished)')
     args = parser.parse_args()
 
     if args.metrics == 'all':
@@ -208,11 +161,6 @@ if __name__ == '__main__':
         if config.task == 'Matting':
             all_metrics[all_metrics.index('MSE')] = 'mMSE'
         args.metrics = '+'.join(all_metrics)
-
-    if args.merge:
-        # Merge mode touches only the part/canonical tables; no model discovery needed.
-        do_merge(args)
-        exit(0)
 
     try:
         all_methods = sorted(
@@ -239,12 +187,5 @@ if __name__ == '__main__':
             exit(1)
     else:
         args.model_lst = all_methods
-
-    if args.shard:
-        shard_k, shard_n = map(int, args.shard.split('/'))
-        assert 1 <= shard_k <= shard_n, f'bad --shard {args.shard!r}, expected K/N with 1<=K<=N'
-        args.shard_k = shard_k
-        args.model_lst = args.model_lst[shard_k - 1::shard_n]  # deterministic round-robin split
-        print(f'[shard {shard_k}/{shard_n}] {len(args.model_lst)} model(s): {args.model_lst}')
 
     do_eval(args)

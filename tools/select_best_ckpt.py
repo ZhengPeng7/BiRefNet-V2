@@ -13,7 +13,6 @@ Default ranking metric per task = the first metric column of TASK_TO_FIELDS
 Matting=SAD, PolypSeg=meanDice. Override with --metric.
 """
 import argparse
-import os
 import re
 import shutil
 import sys
@@ -133,7 +132,7 @@ def write_result_log(out_path, overwrite, selected, per_ts_rows,
                      testsets, metric, direction, n_ranked, top_n, task):
     """Write top-N rows (best->worst) as a freshly-rendered, column-aligned table.
     Column widths are the per-column max content width (minimal padding), so rows
-    from independently-formatted eval logs line up. Overwrite is atomic."""
+    from independently-formatted eval logs line up."""
     fields = TASK_TO_FIELDS[task]
     groups = TASK_TO_METRIC_GROUPS.get(task, {})
 
@@ -175,10 +174,8 @@ def write_result_log(out_path, overwrite, selected, per_ts_rows,
     content = ''.join(out)
 
     if overwrite:
-        tmp = out_path.with_name(out_path.name + '.tmp')
-        with open(tmp, 'w') as f:
+        with open(out_path, 'w') as f:
             f.write(content)
-        os.replace(tmp, out_path)  # atomic; old file intact until this instant
     else:
         needs_separator = out_path.exists() and out_path.stat().st_size > 0
         with open(out_path, 'a') as f:
@@ -264,7 +261,7 @@ def main():
     parser.add_argument('--ckpt_root', type=str, default='ckpts',
                         help='Root of checkpoint folders (default: ./ckpts)')
     parser.add_argument('--overwrite', action='store_true',
-                        help='Overwrite <task>.log atomically instead of appending.')
+                        help='Overwrite <task>.log instead of appending.')
     parser.add_argument('--prune', action='store_true',
                         help='Delete checkpoints/predictions outside the top-N (default: keep all). '
                              'The pipeline (train_test.sh) passes this; manual runs omit it to rank only.')

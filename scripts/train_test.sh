@@ -1,32 +1,29 @@
 #!/bin/bash
 # Example: ./scripts/train_test.sh 0,1 1 $(basename "$(pwd)")
-# Per run: train + infer + background eval (overlaps next run's train); after all runs, wait evals then select best.
+# Per run: train + infer + background eval+select (overlaps next run's train).
 devices=${1:-"0"} && devices=${devices%%,} && devices=${devices##,}
 N_RUNS=${2:-1}
 task_name=${3:-$(basename "$(pwd)")}
-EVAL_BLOCKING="${EVAL_BLOCKING:-0}"   # 1=select foreground (rjob-safe); 0=background (local). sub_inner.sh sets 1.
+EVAL_BLOCKING="${EVAL_BLOCKING:-0}"   # 1=wait for eval chain before exit (rjob-safe); 0=return early (local). sub_inner.sh sets 1.
 
-rm -rf .eval_done && mkdir -p .eval_done
-methods=()
-prev_method=""
+eval_pids=()
+prev_eval_pid=""
 for run_id in $(seq 0 $((N_RUNS - 1))); do
     method="${task_name}$( [ ${run_id} -gt 0 ] && echo "_${run_id}" )"
     bash scripts/train.sh ${method} ${devices}                             || { st=$?; echo "[train_test] train ${method} failed (${st})." >&2; exit ${st}; }
     bash scripts/infer.sh ${devices} e_preds config.size "ckpts/${method}" || { st=$?; echo "[train_test] infer ${method} failed (${st})." >&2; exit ${st}; }
-    methods+=("${method}")
-    # Eval backgrounded but SERIALIZED via marker chain: eval.py does an unlocked read-modify-write of
+    # Eval backgrounded but SERIALIZED via PID chain: eval.py does an unlocked read-modify-write of
     # the shared {testset}_eval.log, so concurrent evals drop rows. Serial eval still overlaps GPU training.
-    ( if [ -n "${prev_method}" ]; then until [ -f ".eval_done/${prev_method}" ]; do sleep 5; done; fi
-      bash scripts/eval.sh e_preds "ckpts/${method}"; touch ".eval_done/${method}" ) &
-    prev_method="${method}"
+    # Select+prune after EVERY eval bounds the ckpt-disk peak per run; an interim prune can never delete
+    # a final top-N ckpt (a method's mean is fixed once evaluated: below interim cutoff => below final cutoff).
+    ( if [ -n "${prev_eval_pid}" ]; then while kill -0 "${prev_eval_pid}" 2>/dev/null; do sleep 5; done; fi
+      bash scripts/eval.sh e_preds "ckpts/${method}"
+      python3 tools/select_best_ckpt.py --overwrite --prune ) &
+    prev_eval_pid=$!
+    eval_pids+=("${prev_eval_pid}")
 done
 
-# After all evals finish (poll markers, cross-shell safe), select best.
-wait_evals_then_select() {
-    while [ "$(ls .eval_done | wc -l)" -lt "${#methods[@]}" ]; do sleep 10; done
-    python3 tools/select_best_ckpt.py --overwrite --prune
-    rm -rf .eval_done
-}
-if [ "${EVAL_BLOCKING}" = "1" ]; then wait_evals_then_select; else wait_evals_then_select & fi
+# Batch jobs must not return while the eval chain still runs (the job wrapper would reap it).
+if [ "${EVAL_BLOCKING}" = "1" ]; then wait "${eval_pids[@]}"; fi
 
 hostname

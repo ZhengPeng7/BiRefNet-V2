@@ -38,7 +38,6 @@ import os
 import sys
 import argparse
 import csv
-import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import cv2
@@ -66,7 +65,10 @@ def _csv_path(scores_dir, task, metric, testset):
 
 
 def _read_table(path):
-    """Read csv as (header_methods_in_order, dict[sample] -> dict[method] -> str_score)."""
+    """Read csv as (header_methods_in_order, dict[sample] -> dict[method] -> str_score).
+
+    Strict: a row with the wrong cell count means the file was corrupted (e.g. a
+    write interrupted mid-flight) — fail loudly instead of silently padding."""
     if not os.path.exists(path):
         return [], {}
     with open(path) as f:
@@ -79,26 +81,22 @@ def _read_table(path):
         for r in reader:
             if not r:
                 continue
+            if len(r) != len(methods) + 1:
+                raise SystemExit(f'Corrupt per-sample table {path} (row {r[0]!r} has '
+                                 f'{len(r)} cells, expected {len(methods) + 1}) — '
+                                 f'likely an interrupted write; delete the file and rerun.')
             stem = r[0]
-            rows[stem] = {m: r[i + 1] if i + 1 < len(r) else '' for i, m in enumerate(methods)}
+            rows[stem] = {m: r[i + 1] for i, m in enumerate(methods)}
     return methods, rows
 
 
-def _write_table_atomic(path, methods, rows):
-    """Atomic write: temp file in same dir + os.replace."""
+def _write_table(path, methods, rows):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix='.tmp_', suffix='.csv', dir=os.path.dirname(path))
-    try:
-        with os.fdopen(fd, 'w', newline='') as f:
-            w = csv.writer(f)
-            w.writerow(['sample'] + methods)
-            for stem in sorted(rows.keys()):
-                w.writerow([stem] + [rows[stem].get(m, '') for m in methods])
-        os.replace(tmp, path)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    with open(path, 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['sample'] + methods)
+        for stem in sorted(rows.keys()):
+            w.writerow([stem] + [rows[stem].get(m, '') for m in methods])
 
 
 def _list_pred_stems(method_dir, testset):
@@ -289,7 +287,7 @@ def process_method_testset(args, method, testset):
         methods = list(existing_methods)
         if method not in methods:
             methods.append(method)
-        _write_table_atomic(path, methods, rows)
+        _write_table(path, methods, rows)
 
 
 def main():
