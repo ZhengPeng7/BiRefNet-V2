@@ -52,7 +52,7 @@ TESTSETS = [
     ('COD10K-TE', 'COD10K-TE','COD'),
     ('NC4K',      'NC4K',     'COD'),
 ]
-SPECIALIST = {'DIS': 'DiffDIS', 'HRSOD': 'PGNet', 'COD': 'ZoomNeXt'}
+SPECIALIST = {'DIS': 'PDFNet', 'HRSOD': 'PGNet', 'COD': 'ZoomNeXt'}
 
 SCORES = {
     # Ours = released canonicals (2026-07): DIS fish_d_2 ep32; HRSOD hrsod_hu ep16 (TR=2,3,
@@ -67,8 +67,10 @@ SCORES = {
         'DAVIS-S': 0.976, 'HRSOD-TE': 0.956, 'UHRSD-TE': 0.952,
         'CAMO-TE': 0.904, 'COD10K-TE': 0.913, 'NC4K': 0.914,
     },
+    # Specialist DIS sector = PDFNet (S_m .899/.924/.928/.910/.916 in tab:sota_dis, above
+    # DiffDIS on every split); HRSOD = PGNet, COD = ZoomNeXt, both unchanged.
     'Specialist': {
-        'DIS-TE1': 0.891, 'DIS-TE2': 0.913, 'DIS-TE3': 0.919, 'DIS-TE4': 0.896, 'DIS-VD': 0.904,
+        'DIS-TE1': 0.899, 'DIS-TE2': 0.924, 'DIS-TE3': 0.928, 'DIS-TE4': 0.910, 'DIS-VD': 0.916,
         'DAVIS-S': 0.954, 'HRSOD-TE': 0.938, 'UHRSD-TE': 0.935,
         'CAMO-TE': 0.889, 'COD10K-TE': 0.898, 'NC4K': 0.903,
     },
@@ -153,7 +155,7 @@ def main():
     rlabel_angle = -0.35 * spoke
     for r, txt in zip([0.88, 0.92, 0.96], ['.88', '.92', '.96']):
         ax.text(rlabel_angle, r, txt, ha='center', va='center',
-                fontsize=6.5, color='#444444', zorder=6,
+                fontsize=7, color='#444444', zorder=6,
                 path_effects=[pe.withStroke(linewidth=1.8, foreground='white')])
 
     # ── Plot the three lines (specialist → v1 → v2 stacked on top) ──────────
@@ -180,11 +182,11 @@ def main():
     order = [2, 1, 0]  # BiRefNet2, BiRefNet, Specialist
     ax.legend([handles[i] for i in order], [labels[i] for i in order],
               loc='upper center', bbox_to_anchor=(0.5, -0.105),
-              ncol=2, fontsize=7.5, handlelength=1.7, handletextpad=0.45,
+              ncol=2, fontsize=8, handlelength=1.7, handletextpad=0.45,
               columnspacing=1.0, labelspacing=0.28, borderaxespad=0.0)
 
     # Fill the pinned canvas: side margins sized so the 8 pt spoke labels are
-    # not clipped; bottom band fits the 2-row 7.5 pt legend.
+    # not clipped; bottom band fits the 2-row 8 pt legend.
     plt.subplots_adjust(top=0.930, bottom=0.185, left=0.075, right=0.925)
 
     # Pin output to figsize: do NOT use bbox_inches='tight'

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """FPS vs maxFm — resolution / IR trade-off plot for the BiRefNet2 TPAMI paper (Fig.8).
 
-Four RE-TRAINED deployment regimes from the rebuild_all_from_zero figres cells
-(complete N=2 per swept point since 2026-08-06): every (backbone_size x ir_size)
+Four RE-TRAINED deployment regimes from the figres cells of two waves
+(rebuild_all_from_zero + figres_wave2_n2, N=4 per swept point since 2026-08-09):
+every (backbone_size x ir_size)
 combination is trained FROM SCRATCH on the final locked architecture, so the
 decoupled/no-IR points are real trained models — not inference-only re-runs of one
 1024 ckpt (which collapsed off-resolution).
@@ -49,21 +50,24 @@ plt.rcParams['axes.spines.top'] = False
 plt.rcParams['legend.frameon'] = False
 
 
-# ── Data: (fps, DIS-VD maxFm, swept R) per system; R=1024 = shared anchor of A/C/D ──
+# ── Data: (fps, DIS-VD maxFm, swept R, std) per system; R=1024 = shared anchor of A/C/D ──
 # Encoding: COLOR (+ line style) = regime; MARKER SHAPE = swept resolution R.
+# std = ddof=1 std of the per-run-top2 values across the N runs of each point
+# (N=4 swept points; anchors: full pool N=5, no-IR pool N=4). Source:
+# exps/exps_now/figres_wave2_n2/RESULTS.md (merged two-wave stats, 2026-08-09).
 SYSTEMS = {
     'C': dict(color='#B64342', ls='-',  lw=1.7,
               label='input == IR input == $R$',
-              pts=[(18.02, .9316, 1024), (32.56, .9258, 768), (63.36, .9123, 512), (88.53, .9030, 384)]),
+              pts=[(18.02, .9316, 1024, .0022), (32.56, .9239, 768, .0028), (63.36, .9131, 512, .0013), (88.53, .9018, 384, .0022)]),
     'A': dict(color='#2E8B94', ls='--', lw=1.4,
               label='input == $R$,  IR input == 1024',
-              pts=[(18.02, .9316, 1024), (24.63, .9225, 768), (30.95, .9180, 512), (33.48, .9148, 384)]),
+              pts=[(18.02, .9316, 1024, .0022), (24.63, .9240, 768, .0036), (30.95, .9191, 512, .0031), (33.48, .9151, 384, .0005)]),
     'D': dict(color='#D98A2B', ls='-.', lw=1.4,
               label='input == 1024,  IR input == $R$',
-              pts=[(18.02, .9316, 1024), (21.51, .9267, 768), (25.30, .9243, 512), (26.41, .9183, 384)]),
+              pts=[(18.02, .9316, 1024, .0022), (21.51, .9275, 768, .0011), (25.30, .9239, 512, .0033), (26.41, .9160, 384, .0030)]),
     'B': dict(color='#8A8F96', ls=':',  lw=1.3,
               label='input == $R$,  IR off  (floor)',
-              pts=[(25.72, .9170, 1024), (46.37, .9083, 768), (84.93, .8847, 512), (112.47, .8615, 384)]),
+              pts=[(25.72, .9170, 1024, .0039), (46.37, .9076, 768, .0028), (84.93, .8854, 512, .0017), (112.47, .8634, 384, .0028)]),
 }
 
 R2MARKER = {1024: 'o', 768: 'D', 512: 's', 384: '^'}
@@ -94,10 +98,14 @@ def main():
             s = SYSTEMS[key]
             z = 3 if key == 'C' else 2
             # convert measured FPS -> per-image runtime (ms) for the x-axis
-            pts = sorted(((1000.0 / fps, y, r) for fps, y, r in s['pts']), key=lambda p: p[0])
-            xs, ys, _ = zip(*pts)
+            pts = sorted(((1000.0 / fps, y, r, sd) for fps, y, r, sd in s['pts']), key=lambda p: p[0])
+            xs, ys, _, sds = zip(*pts)
             target.plot(xs, ys, color=s['color'], ls=s['ls'], lw=s['lw'], zorder=z)
-            for x, y, r in pts:
+            # y error bars (+-1 std over runs); thin and under the markers to keep focus
+            target.errorbar(xs, ys, yerr=sds, fmt='none', ecolor=s['color'],
+                            elinewidth=0.7, capsize=1.4, capthick=0.7, alpha=0.55,
+                            zorder=z + 1)
+            for x, y, r, _sd in pts:
                 m = R2MARKER[r]
                 target.plot([x], [y], marker=m, ms=MARKER_MS[m], ls='none',
                             color=s['color'], markeredgecolor='white',
@@ -113,7 +121,8 @@ def main():
     ax.set_ylim(*YLIM)
     ax.set_yticks(YTICKS)
     ax.set_yticklabels([f'{t:.2f}' for t in YTICKS])
-    ax.set_ylabel('$F_{\\beta}^{x}$ on DIS-VD', fontsize=8, color='#222', labelpad=2)
+    # 9pt base: mathtext sub/superscripts render at 0.7x, so 8pt would put them under the 6pt floor
+    ax.set_ylabel('$F_{\\beta}^{x}$ on DIS-VD', fontsize=9, color='#222', labelpad=2)
     ax.set_xlabel('Runtime (ms/image, log scale)', fontsize=8, color='#222', labelpad=2)
     ax.tick_params(labelsize=7, labelcolor='#444', length=2.5, pad=2)
     ax.grid(True, axis='y', alpha=0.3, lw=0.5)
@@ -166,7 +175,8 @@ def main():
                fontsize=8, ncol=4, columnspacing=0.9, handlelength=1.0,
                handletextpad=0.3, borderaxespad=0.0)
 
-    fig.subplots_adjust(top=0.7921, bottom=0.0953, left=0.108, right=0.985)
+    # left pinned so the 9pt y-label clears the canvas edge (0.120 still clips it)
+    fig.subplots_adjust(top=0.7921, bottom=0.0953, left=0.130, right=0.985)
 
     for ext in ('pdf', 'png'):
         out = out_dir / f'fps_vs_maxfm.{ext}'
