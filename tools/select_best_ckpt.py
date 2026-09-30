@@ -69,6 +69,7 @@ HIGH_BETTER = {'maxFm', 'wFmeasure', 'Smeasure', 'meanEm', 'maxEm', 'meanFm',
 LOW_BETTER  = {'MAE', 'HCE', 'MSE', 'SAD', 'MAD', 'SAD-T', 'MSE-T', 'MAD-T', 'GRAD', 'CONN'}
 
 TIE_TOL = 1e-6
+EPOCH_RE = re.compile(r'--epoch_(\d+)')
 
 # `-reso_WxH` suffix appended by inference.py for non-default resolutions (vs config.max_size).
 RESO_SUFFIX_RE = re.compile(r'-reso_\d+x\d+$')
@@ -113,10 +114,16 @@ def method_id_to_paths(method_id, pred_root, ckpt_root):
     return e_preds_dir, ckpt_file
 
 
-def select_top_n(method_means, direction, top_n):
-    """Return [(mid, mean), ...] best->worst, length top_n plus boundary ties."""
-    ranked = sorted(method_means.items(), key=lambda kv: kv[1],
-                    reverse=(direction == 'higher'))
+def select_top_n(method_means, direction, top_n, method_hce=None):
+    """Return [(mid, mean), ...] best->worst, length top_n plus boundary ties.
+    Means equal within TIE_TOL go to the lower mean HCE (when given), then to the earlier epoch."""
+    sign = -1 if direction == 'higher' else 1
+
+    def order(kv):
+        epoch = EPOCH_RE.search(kv[0])
+        return (sign * round(kv[1] / TIE_TOL), (method_hce or {}).get(kv[0], 0.0),
+                int(epoch.group(1)) if epoch else 0, kv[0])
+    ranked = sorted(method_means.items(), key=order)
     if len(ranked) <= top_n:
         return ranked
     selected = ranked[:top_n]
@@ -321,8 +328,10 @@ def main():
     skipped_partial = set.union(*sets_per_ts) - full_coverage if sets_per_ts else set()
 
     method_means = {}
+    method_hce = {} if ('HCE' in fields and metric != 'HCE') else None
     for mid in sorted(full_coverage):
         per_ts_metric = []
+        per_ts_hce = []
         for ts in testsets:
             row = next(r for r in per_ts_rows[ts] if r['method_id'] == mid)
             v = row['metrics'][metric]
@@ -332,12 +341,16 @@ def main():
                     f"Eval pipeline did not produce this value — fix eval logs or pick a different metric."
                 )
             per_ts_metric.append(v)
+            if method_hce is not None:
+                per_ts_hce.append(row['metrics']['HCE'])
         method_means[mid] = sum(per_ts_metric) / len(per_ts_metric)
+        if method_hce is not None:
+            method_hce[mid] = sum(per_ts_hce) / len(per_ts_hce)
 
     if not method_means:
         raise SystemExit("No method has rows in every testset; cannot rank.")
 
-    selected = select_top_n(method_means, direction, args.top_n)
+    selected = select_top_n(method_means, direction, args.top_n, method_hce)
     keep_mids = set(mid for mid, _ in selected)
     ranked_mids = set(method_means.keys())
 

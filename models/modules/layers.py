@@ -145,6 +145,9 @@ class SemanticallyGuidedGateWindowAttn(nn.Module):
         if torch.is_autocast_enabled('cuda'):
             dt = torch.get_autocast_dtype('cuda')
             q, k, v = q.to(dt), k.to(dt), v.to(dt)
+        q = q.contiguous() if q.stride(-1) != 1 else q
+        k = k.contiguous() if k.stride(-1) != 1 else k
+        v = v.contiguous() if v.stride(-1) != 1 else v
         return F.scaled_dot_product_attention(q, k, v)
 
     def _attention(self, q, kv, B, H, W):

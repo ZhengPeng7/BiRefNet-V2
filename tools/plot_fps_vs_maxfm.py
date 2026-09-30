@@ -14,17 +14,20 @@ decoupled/no-IR points are real trained models — not inference-only re-runs of
   B  Synced no-IR  size = IR = R, dec_ipt=False   figres_synced_no_ir_* (OR still on)
 
 R in {768, 512, 384}; the 1024 anchor (A/C/D converge = full model) is the
-full_model_default pool (N=5, .9316); B_1024 = loo_wo_inward_reference (N=4, .9170)
-— the same wave's no-IR training at 1024. Accuracy = DIS-VD maxFm, per-run-top2
-mean (this figure's protocol; recompute via tools/dis_stats_core.py --agg top2).
+the Table 5 Full pool (N=4, .9328+-.0015: same configuration, one number paper-wide);
+B_1024 = loo_wo_inward_reference (N=4, .9175) = the Table 5 '+ OR + DB' row. Accuracy =
+DIS-VD maxFm, per-run-top1 mean, the same protocol as every table (recompute via
+tools/dis_stats_core.py --agg top1).
 FPS = local RTX 5090, bf16 autocast, bs1, no torch.compile, warmup5 + 30 timed
 (2026-07; architecture unchanged since, so the axis remains valid).
 
-Layout: slim single-column panel (~3.5"), log-scale per-image-runtime axis (ms =
-1000/FPS; full-model anchor at the slow/right end), per-point resolution annotation.
-Saved PDF pinned to figsize so LaTeX renders 1:1. Fonts: body 8 pt, tick/annotation
-7 pt. Output: tools/vis_res/fps_vs_maxfm.{pdf,png}
+Layout: single-column panel (3.5"), log-scale per-image-runtime axis (ms = 1000/FPS).
+The inset magnifies its zoom box on both axes (main() prints the per-axis factors).
+Saved PDF pinned to figsize so LaTeX renders 1:1.
+Usage: python plot_fps_vs_maxfm.py [--out-dir DIR]   (default: tools/vis_res/)
 """
+import argparse
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -50,24 +53,25 @@ plt.rcParams['axes.spines.top'] = False
 plt.rcParams['legend.frameon'] = False
 
 
-# ── Data: (fps, DIS-VD maxFm, swept R, std) per system; R=1024 = shared anchor of A/C/D ──
-# Encoding: COLOR (+ line style) = regime; MARKER SHAPE = swept resolution R.
-# std = ddof=1 std of the per-run-top2 values across the N runs of each point
-# (N=4 swept points; anchors: full pool N=5, no-IR pool N=4). Source:
-# exps/exps_now/figres_wave2_n2/RESULTS.md (merged two-wave stats, 2026-08-09).
+# Per-run top1, N=4, ddof=1: figres_wave2_n2/RESULTS.md; 1024 anchors reuse Table 5.
+# The matched-runtime gain interpolates curve A in log FPS at D's 384 point.
 SYSTEMS = {
     'C': dict(color='#B64342', ls='-',  lw=1.7,
-              label='input == IR input == $R$',
-              pts=[(18.02, .9316, 1024, .0022), (32.56, .9239, 768, .0028), (63.36, .9131, 512, .0013), (88.53, .9018, 384, .0022)]),
+              label='Input and IR both at $R$',
+# node: figres_synced_384; figres_synced_512; figres_synced_768; full_model_default carrier:plot_fps_vs_maxfm_63
+              pts=[(18.02, .9328, 1024, .0015), (32.56, .9243, 768, .0025), (63.36, .9133, 512, .0013), (88.53, .9020, 384, .0020)]),
     'A': dict(color='#2E8B94', ls='--', lw=1.4,
-              label='input == $R$,  IR input == 1024',
-              pts=[(18.02, .9316, 1024, .0022), (24.63, .9240, 768, .0036), (30.95, .9191, 512, .0031), (33.48, .9151, 384, .0005)]),
+              label='Input at $R$, IR at 1024',
+# node: figres_input_down_ir1024_384; figres_input_down_ir1024_512; figres_input_down_ir1024_768; full_model_default carrier:plot_fps_vs_maxfm_66
+              pts=[(18.02, .9328, 1024, .0015), (24.63, .9243, 768, .0038), (30.95, .9195, 512, .0033), (33.48, .9158, 384, .0010)]),
     'D': dict(color='#D98A2B', ls='-.', lw=1.4,
-              label='input == 1024,  IR input == $R$',
-              pts=[(18.02, .9316, 1024, .0022), (21.51, .9275, 768, .0011), (25.30, .9239, 512, .0033), (26.41, .9160, 384, .0030)]),
+              label='Input at 1024, IR at $R$',
+# node: figres_ir_down_input1024_384; figres_ir_down_input1024_512; figres_ir_down_input1024_768; full_model_default carrier:plot_fps_vs_maxfm_69
+              pts=[(18.02, .9328, 1024, .0015), (21.51, .9278, 768, .0013), (25.30, .9240, 512, .0032), (26.41, .9165, 384, .0034)]),
     'B': dict(color='#8A8F96', ls=':',  lw=1.3,
-              label='input == $R$,  IR off  (floor)',
-              pts=[(25.72, .9170, 1024, .0039), (46.37, .9076, 768, .0028), (84.93, .8854, 512, .0017), (112.47, .8634, 384, .0028)]),
+              label='Input at $R$, no IR',
+# node: figres_synced_no_ir_384; figres_synced_no_ir_512; figres_synced_no_ir_768; loo_wo_inward_reference carrier:plot_fps_vs_maxfm_72
+              pts=[(25.72, .9175, 1024, .0042), (46.37, .9080, 768, .0029), (84.93, .8858, 512, .0017), (112.47, .8638, 384, .0026)]),
 }
 
 R2MARKER = {1024: 'o', 768: 'D', 512: 's', 384: '^'}
@@ -75,23 +79,34 @@ MARKER_MS = {'o': 5.0, 'D': 4.3, 's': 4.5, '^': 4.8}   # visually equalized size
 
 # x-axis = per-image runtime in ms (= 1000 / FPS); the pts store measured FPS.
 XLIM = (8.0, 63.0)
-XTICKS = [10, 20, 30, 50]
+XTICKS = [10, 20, 30, 40, 50]
 YLIM = (0.855, 0.940)
 YTICKS = [0.86, 0.88, 0.90, 0.92, 0.94]
 
-# Zoom inset over the congested near-anchor region (bottom-right dead space):
-# A/C/D converge onto the shared 1024 anchor within this window.
-INSET_RECT = (0.44, 0.12, 0.54, 0.40)    # axes fraction (x0, y0, w, h); y0 clears the main x-axis for the inset tick labels
+# Inset over the congested near-anchor region (zoom box = INSET_XLIM x INSET_YLIM).
 INSET_XLIM = (28.0, 59.5)
-INSET_YLIM = (0.9115, 0.9345)
+INSET_YLIM = (0.9090, 0.9362)           # bottom margin keeps the in-frame runtime labels off the data
+INSET_YTICKS = [0.92, 0.93]
+# main-axes fraction; top <= 0.55 clears the grey 768 point, right edge flush so no grid stubs show beside it
+INSET_RECT = (0.45, 0.03, 0.55, 0.52)
+RES_ROW_TOP = 0.906                      # top of the R-marker legend row (figure fraction)
+FRAME_COLOR = '#4A4A4A'                  # inset frame
+ZOOM_COLOR = '#666666'                   # zoom box + connectors: lighter than the frame, unlike the grey no-IR series
 
+
+def tick_text(v):
+    return f'{v:.2f}'.lstrip('0')   # '.94' notation, as in the other quantitative figures
 
 
 def main():
-    out_dir = Path(__file__).parent / 'vis_res'
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--out-dir', type=Path, default=Path(__file__).parent / 'vis_res')
+    out_dir = ap.parse_args().out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
     fig, ax = plt.subplots(figsize=(3.5, 3.174))
+    # left pinned so the 9pt y-label clears the canvas edge
+    fig.subplots_adjust(top=0.826, bottom=0.100, left=0.118, right=0.985)
 
     def draw_curves(target):
         for key in ('D', 'A', 'B', 'C'):  # C (hero) drawn last = on top
@@ -120,39 +135,67 @@ def main():
     ax.minorticks_off()
     ax.set_ylim(*YLIM)
     ax.set_yticks(YTICKS)
-    ax.set_yticklabels([f'{t:.2f}' for t in YTICKS])
+    ax.set_yticklabels([tick_text(t) for t in YTICKS])
     # 9pt base: mathtext sub/superscripts render at 0.7x, so 8pt would put them under the 6pt floor
-    ax.set_ylabel('$F_{\\beta}^{x}$ on DIS-VD', fontsize=9, color='#222', labelpad=2)
-    ax.set_xlabel('Runtime (ms/image, log scale)', fontsize=8, color='#222', labelpad=2)
+    ax.set_ylabel('$F_{\\beta}^{x}$ on DIS-VD ↑', fontsize=9, color='#222',
+                  labelpad=2)
+    ax.set_xlabel('Per-Image Runtime (ms, Log Scale) ↓', fontsize=8, color='#222', labelpad=2)
     ax.tick_params(labelsize=7, labelcolor='#444', length=2.5, pad=2)
     ax.grid(True, axis='y', alpha=0.3, lw=0.5)
 
-    # "Better" direction cue in the empty upper-left region (standard trade-off cue).
-    ax.annotate('', xy=(9.4, .9355), xytext=(14.0, .9245),
+    # "Better" cue: label runs parallel to the shaft, offset to its upper side so it never overlaps it.
+    head, tail = (9.4, .9355), (14.0, .9245)
+    ax.annotate('', xy=head, xytext=tail,
                 arrowprops=dict(arrowstyle='-|>', color='#555555', lw=1.3,
                                 mutation_scale=11))
-    ax.text(11.5, .9265, 'Better', fontsize=8, style='italic', color='#555555',
-            ha='center', va='center', rotation=24)
+    (hx, hy), (tx, ty) = ax.transData.transform([head, tail])
+    ang = math.degrees(math.atan2(ty - hy, tx - hx))
+    nx, ny = -math.sin(math.radians(ang)), math.cos(math.radians(ang))
+    mid = (math.sqrt(head[0] * tail[0]), 0.5 * (head[1] + tail[1]))   # log-x midpoint
+    ax.annotate('Better', xy=mid, xytext=(6.0 * nx, 6.0 * ny), textcoords='offset points',
+                fontsize=8, style='italic', color='#555555', ha='center', va='center',
+                rotation=ang, rotation_mode='anchor')
 
-    # Zoom inset filling the bottom-right dead space: magnifies the congested
-    # near-anchor region where A/C/D converge (decoupled vs reverse near-symmetry).
+    # Inset: magnified on both axes, so its tick labels sit inside the frame (they do not align with the main ticks).
     axins = ax.inset_axes(INSET_RECT)
     draw_curves(axins)
     axins.set_xscale('log')
     axins.set_xlim(*INSET_XLIM)
     axins.set_ylim(*INSET_YLIM)
-    axins.set_xticks([30, 40, 50])
-    axins.set_xticklabels(['30', '40', '50'])
+    axins.set_xticks([t for t in XTICKS if INSET_XLIM[0] < t < INSET_XLIM[1]])
+    axins.set_xticklabels([])
     axins.minorticks_off()
-    axins.set_yticks([0.92, 0.93])
-    axins.set_yticklabels(['0.92', '0.93'])
-    axins.tick_params(labelsize=7, labelcolor='#666', length=2.0, pad=1.5)
+    axins.set_yticks(INSET_YTICKS)
+    axins.set_yticklabels([])
+    axins.tick_params(axis='x', direction='in', length=2.0, color=FRAME_COLOR)
+    axins.tick_params(axis='y', length=0)
+    axins.grid(True, axis='y', alpha=0.3, lw=0.5)
+    for t in INSET_YTICKS:   # labels inside the frame so they cannot be read against the main y axis
+        axins.text(0.012, t, tick_text(t), transform=axins.get_yaxis_transform(),
+                   ha='left', va='center', fontsize=7, color='#444', zorder=6)
+    for t in axins.get_xticks():
+        axins.annotate(str(t), xy=(t, 0), xycoords=axins.get_xaxis_transform(), xytext=(0, 3.0),
+                       textcoords='offset points', ha='center', va='bottom', fontsize=7, color='#444', zorder=6)
     for sp in axins.spines.values():
         sp.set_visible(True)
-        sp.set_color('#999999')
+        sp.set_color(FRAME_COLOR)
         sp.set_linewidth(0.7)
     axins.set_facecolor('white')
-    ax.indicate_inset_zoom(axins, edgecolor='#999999', lw=0.7, alpha=0.9)
+    ax.indicate_inset([INSET_XLIM[0], INSET_YLIM[0], INSET_XLIM[1] - INSET_XLIM[0],
+                       INSET_YLIM[1] - INSET_YLIM[0]], edgecolor=ZOOM_COLOR, lw=0.5, alpha=1.0, zorder=1.5)
+    # connectors: zoom box bottom corners -> inset top corners (main-axes fraction)
+    box = (ax.transScale + ax.transLimits).transform([(INSET_XLIM[0], INSET_YLIM[0]), (INSET_XLIM[1], INSET_YLIM[0])])
+    top = INSET_RECT[1] + INSET_RECT[3]
+    for (bx, by), ix in zip(box, (INSET_RECT[0], INSET_RECT[0] + INSET_RECT[2])):
+        ax.plot([bx, ix], [by, top], transform=ax.transAxes, color=ZOOM_COLOR, lw=0.5, zorder=1.5,
+                gid='inset_connector')
+
+    # Focal configuration: the shared 1024 anchor is the default full model.
+    anchor = next((1000.0 / fps, y) for fps, y, r, _ in SYSTEMS['C']['pts'] if r == 1024)
+    axins.annotate('Full model (default)', xy=anchor, xytext=(-12.0, 3.6),
+                   textcoords='offset points', ha='right', va='center', fontsize=8,
+                   color='#222', zorder=7,
+                   arrowprops=dict(arrowstyle='-', color='#555555', lw=0.5, shrinkA=0, shrinkB=3))
 
     # Legend strip above the axes (frameless, 8 pt): rows 1-2 = regimes, row 3 = R markers.
     # Handle order (C, D, A, B) + column-major fill => row-wise reading order C, A / D, B.
@@ -170,13 +213,21 @@ def main():
                               color='#444444', markeredgecolor='white',
                               markeredgewidth=0.5, label=f'{r}')
                    for r, m in R2MARKER.items()]
-    fig.text(0.03, 0.8420, '$R$:', fontsize=8, color='#222')
-    fig.legend(handles=res_handles, loc='upper left', bbox_to_anchor=(0.075, 0.8721),
-               fontsize=8, ncol=4, columnspacing=0.9, handlelength=1.0,
-               handletextpad=0.3, borderaxespad=0.0)
-
-    # left pinned so the 9pt y-label clears the canvas edge (0.120 still clips it)
-    fig.subplots_adjust(top=0.7921, bottom=0.0953, left=0.130, right=0.985)
+    res_legend = fig.legend(handles=res_handles, loc='upper left', bbox_to_anchor=(0.3, RES_ROW_TOP),
+                            fontsize=8, ncol=4, columnspacing=0.9, handlelength=1.0,
+                            handletextpad=0.3, borderaxespad=0.0)
+    fig.canvas.draw()
+    # the row title shares the legend's text centre line; the legend then starts at its right edge
+    row_y = res_legend.get_texts()[0].get_window_extent()
+    res_title = fig.text(0.03, 0.5 * (row_y.y0 + row_y.y1) / fig.bbox.height, 'Resolution $R$:',
+                         fontsize=8, color='#222', va='center_baseline')
+    fig.canvas.draw()
+    res_legend.set_bbox_to_anchor((res_title.get_window_extent().x1 / fig.bbox.width - 0.005, RES_ROW_TOP),
+                                  transform=fig.transFigure)
+    # per-axis inset magnification = inset length / zoom-box length on the page (single source for INFO / caption)
+    zb = ax.transData.transform([(INSET_XLIM[0], INSET_YLIM[0]), (INSET_XLIM[1], INSET_YLIM[1])])
+    print(f'inset magnification: x {axins.bbox.width / (zb[1, 0] - zb[0, 0]):.3f}, '
+          f'y {axins.bbox.height / (zb[1, 1] - zb[0, 1]):.3f}')
 
     for ext in ('pdf', 'png'):
         out = out_dir / f'fps_vs_maxfm.{ext}'
