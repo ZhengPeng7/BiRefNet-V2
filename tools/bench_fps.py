@@ -6,8 +6,8 @@ _bench_utils.set_config_resolution) — otherwise forward resizes every input ba
 to the config default and all resolutions silently measure the same compute.
 
 Usage:
-    conda activate cv
-    python tools/bench_fps.py --model BiRefNet2 --resolutions 1024 1536 2048 --runs 30
+    conda activate birefnet-v2
+    python tools/bench_fps.py --model BiRefNetV2 --resolutions 1024 1536 2048 --runs 30
 """
 import argparse
 import time
@@ -41,7 +41,7 @@ def measure_fps(model, resolution: int, runs: int, warmup: int = 5) -> float | N
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNet2')
+    parser.add_argument('--model', default='BiRefNetV2')
     parser.add_argument('--resolutions', type=int, nargs='+', default=[1024, 1536, 2048])
     parser.add_argument('--runs', type=int, default=30)
     parser.add_argument('--warmup', type=int, default=5)

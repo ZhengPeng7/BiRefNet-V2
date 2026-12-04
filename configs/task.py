@@ -30,3 +30,6 @@ class ConfigTask:
             'Matting': 'TR-P3M-10K',
             'PolypSeg': 'TR-PolypSeg',
         }[self.task]
+        # Training pairs from a list file (None = list each training_set dataset's im/ folder):
+        # UTF-8, '#' lines are comments, one "im_rel<TAB>gt_rel" per line, both relative to data_root_dir.
+        self.train_list = None

@@ -22,7 +22,7 @@ from pathlib import Path
 _THIS = Path(__file__).resolve()
 sys.path.insert(0, str(_THIS.parent.parent))
 
-# Per-task field column ordering — kept in sync with eval.py:65-73.
+# Per-task field column ordering — kept in sync with TASK_TO_FIELD_NAMES in eval.py.
 TASK_TO_FIELDS = {
     'DIS5K':      ["Dataset", "Method", "maxFm", "wFmeasure", "MAE", "Smeasure", "meanEm", "HCE", "maxEm", "meanFm", "adpEm", "adpFm", "mBA", "maxBIoU", "meanBIoU"],
     'COD':        ["Dataset", "Method", "Smeasure", "wFmeasure", "meanFm", "meanEm", "maxEm", "MAE", "maxFm", "adpEm", "adpFm", "HCE", "mBA", "maxBIoU", "meanBIoU"],
@@ -102,7 +102,7 @@ def parse_eval_log(log_path, fields):
 
 
 def method_id_to_paths(method_id, pred_root, ckpt_root):
-    """Inverse of inference.py:109. Return (e_preds_dir, ckpt_file) as Paths,
+    """Inverse of the method naming in inference.py main(). Return (e_preds_dir, ckpt_file) as Paths,
     or (None, None) if method_id cannot be confidently mapped — in which case
     it is treated as off-limits for pruning (kept + warned)."""
     core = RESO_SUFFIX_RE.sub('', method_id)

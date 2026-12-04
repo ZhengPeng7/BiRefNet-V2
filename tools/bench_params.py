@@ -1,10 +1,10 @@
 """Measure trainable/total parameters and computational cost (MACs).
 
 Usage:
-    conda activate cv
-    python tools/bench_params.py --model BiRefNet2
-    python tools/bench_params.py --model BiRefNet2 --macs-resolution 1024
-    python tools/bench_params.py --model BiRefNet2 --no-macs   # skip MACs (CPU-only)
+    conda activate birefnet-v2
+    python tools/bench_params.py --model BiRefNetV2
+    python tools/bench_params.py --model BiRefNetV2 --macs-resolution 1024
+    python tools/bench_params.py --model BiRefNetV2 --no-macs   # skip MACs (CPU-only)
 """
 import argparse
 
@@ -34,7 +34,7 @@ def measure_gmacs(model, resolution: int) -> float:
 
     Pins config.size/ir_size/or_size to `resolution` first — forward resizes its
     input back to config.size, so the input tensor alone does not determine the
-    measured resolution (same fix as bench_fps/bench_max_res).
+    measured resolution (as in bench_fps/bench_max_res).
     """
     from utils.model import count_flops_macs
     bu.set_config_resolution(resolution)
@@ -46,7 +46,7 @@ def measure_gmacs(model, resolution: int) -> float:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNet2')
+    parser.add_argument('--model', default='BiRefNetV2')
     parser.add_argument('--macs-resolution', type=int, default=1024,
                         help='Resolution at which to measure MACs (default: 1024).')
     parser.add_argument('--no-macs', action='store_true', help='Skip MACs measurement.')

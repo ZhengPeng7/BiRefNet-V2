@@ -45,7 +45,7 @@ def build_act_layer(act_layer):
     """Build activation layer by name. Add new activations here as needed."""
     activations = {
         'GELU': nn.GELU,
-        'ReLU': nn.ReLU,   # ablation-only (Table 2 ReLU→GELU); default is GELU
+        'ReLU': nn.ReLU,   # ablation-only (ReLU→GELU); default is GELU
     }
     if act_layer not in activations:
         raise NotImplementedError(f'build_act_layer does not support {act_layer}')
@@ -62,7 +62,7 @@ def build_norm_layer(dim, norm_layer, in_format='channels_first', out_format='ch
         if out_format == 'channels_first':
             layers.append(to_channels_first())
     elif norm_layer == 'BN':
-        # ablation-only (Table 2 BN→LN); BatchNorm2d operates on channels_first (B,C,H,W) directly.
+        # ablation-only (BN→LN); BatchNorm2d operates on channels_first (B,C,H,W) directly.
         layers.append(nn.BatchNorm2d(dim, eps=eps))
     else:
         raise NotImplementedError(f'build_norm_layer does not support {norm_layer}')

@@ -45,14 +45,13 @@ def _bilateral_edge(x, sigma_color):
 
 
 def _build_supervision_target(supervision_type, x, gts, bilateral_sigma=0.1):
-    """OR aux supervision target (or_redesign N_RUNS=3: im_lap_bilateral best design + top1,
-    im_lap > gt_mpl). bilateral_sigma = texture-suppression strength (smaller = suppress more)."""
+    """OR aux supervision target. bilateral_sigma = texture-suppression strength (smaller = suppress more)."""
     st = supervision_type
     if st == 'gt_mpl':                                   # v1-style: binary GT morphological gradient
         if gts is None:
             raise ValueError("gt_mpl OR supervision requires gts, got None.")
         return _generate_gt_gdt(gts, kernel_size=5)
-    if st == 'im_lap':                                   # raw image Laplacian (> gt_mpl)
+    if st == 'im_lap':                                   # raw image Laplacian
         return _image_laplacian(x, kernel_size=5)
     if st == 'im_lap_bilateral':                         # DEFAULT: texture-suppressed Laplacian (GT-free)
         return _bilateral_edge(x, bilateral_sigma)
@@ -79,7 +78,7 @@ class _GradientStage(nn.Module):
     def __init__(self, in_channels, hidden_channels, norm, act, inject, feature_block='sepconv'):
         super().__init__()
         # Feature extractor producing features_for_pred (hid ch). 'sepconv' (default) = depthwise-
-        # separable conv (standard, lightweight); 'twobranch' = legacy parallel trunk + branch + fusion.
+        # separable conv (standard, lightweight); 'twobranch' = parallel trunk + branch + fusion.
         self.feature_block = feature_block
         if feature_block == 'twobranch':
             self._build_twobranch(in_channels, hidden_channels, norm, act)
@@ -91,7 +90,7 @@ class _GradientStage(nn.Module):
             self.gdt_convs_attn = nn.Sequential(nn.Conv2d(hidden_channels, in_channels, 1, 1, 0))
 
     def _build_twobranch(self, in_channels, hidden_channels, norm, act):
-        # twobranch (original design, self-contained): plain-conv trunk + parallel conv->dwconv edge
+        # twobranch (self-contained): plain-conv trunk + parallel conv->dwconv edge
         # branch -> 1x1 fusion. Always built with both branches (the boundary branch is intrinsic here).
         self.gdt_convs = nn.Sequential(
             nn.Conv2d(in_channels, hidden_channels, 3, 1, 1, bias=False),

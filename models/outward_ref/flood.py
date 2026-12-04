@@ -1,10 +1,10 @@
 """FloodReachOR: border-seeded differentiable background flood-fill (config.out_ref == 'flood').
 
 Decomposes the predicted background into REACHABLE-from-image-border vs ENCLOSED (a hole). The
-enclosed-bg channel directly marks openwork lattice gaps — DIS failure #1 (confidently-filled
-holes) — a topological signal NO existing loss/module computes, and it is computable from the
-prediction alone at inference. Used as a PURE architectural injection (round-2: adding aux
-supervision on the flood field hurt; the unsupervised injection is the validated config).
+enclosed-bg channel directly marks openwork lattice gaps (confidently-filled holes) — a
+topological signal NO existing loss/module computes, and it is computable from the
+prediction alone at inference. Used as a PURE architectural injection (no aux supervision
+on the flood field).
 
 Geodesic dilation (thin 3x3 structuring element + clamp by background prob) propagates background
 reachability inward from the 1px image border; it cannot cross a foreground bar (clamp ~0 there), so

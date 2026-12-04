@@ -4,7 +4,7 @@
 devices=${1:-"0"} && devices=${devices%%,} && devices=${devices##,}
 N_RUNS=${2:-1}
 task_name=${3:-$(basename "$(pwd)")}
-EVAL_BLOCKING="${EVAL_BLOCKING:-0}"   # 1=wait for eval chain before exit (rjob-safe); 0=return early (local). sub_inner.sh sets 1.
+EVAL_BLOCKING="${EVAL_BLOCKING:-0}"   # 1=wait for eval chain before exit (batch jobs that end with the main process); 0=return early (local).
 
 eval_pids=()
 prev_eval_pid=""

@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from accelerate import Accelerator, DataLoaderConfiguration
 
 from dataset import MyData
-from models.birefnet2 import BiRefNet2
+from models.birefnet_v2 import BiRefNetV2
 from utils import save_tensor_img, check_state_dict
 from configs.config import config
 
@@ -95,8 +95,8 @@ def main(args):
         else:
             print(f'Testing with model {args.ckpt}')
 
-    if config.model == 'BiRefNet2':
-        model = BiRefNet2(bb_pretrained=False)
+    if config.model == 'BiRefNetV2':
+        model = BiRefNetV2(bb_pretrained=False)
     else:
         if accelerator.is_main_process:
             print(f'Undefined model: {config.model}.')
@@ -149,7 +149,7 @@ def main(args):
             base_model.load_state_dict(state_dict)
             method = '--'.join(w.removesuffix('.pth') for w in weights.split(os.sep)[-2:])
             # Suffix marks NON-default resolution; default is config.max_size (task-dependent,
-            # e.g. (2560, 1440) for General-2K), not a hardcoded (1024, 1024).
+            # e.g. (2560, 1440) for General-2K).
             if data_size is not None and data_size != config.max_size:
                 method += f"-reso_{'x'.join(map(str, data_size))}"
             inference(
@@ -165,7 +165,7 @@ if __name__ == '__main__':
     parser.add_argument('--ckpt_folder', default=None, type=str,
                         help="model folder; default: latest ckpts/* (resolved lazily); pass '' to force --ckpt mode")
     parser.add_argument('--pred_root', default='e_preds', type=str, help='Output folder')
-    parser.add_argument('--resolution', default='config.size', type=str, help='WeixHei')
+    parser.add_argument('--resolution', default='config.size', type=str, help='config.size (the size set in the config), WxH such as 1024x1024, or None for the original size of each image')
     parser.add_argument('--testsets',
                         default=config.testsets.replace(',', '+'),
                         type=str,
@@ -174,7 +174,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.ckpt_folder is None:
         # Lazy default: latest ckpts/* folder if present, else '' = --ckpt mode; explicit
-        # --ckpt_folder (incl. '') is respected. (Eager glob here crashed when ckpts/ was absent.)
+        # --ckpt_folder (incl. '') is respected.
         folders = sorted(glob(os.path.join('ckpts', '*')))
         args.ckpt_folder = folders[-1] if folders else ''
     if not args.ckpt_folder and not args.ckpt:

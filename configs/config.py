@@ -1,5 +1,6 @@
 import argparse
 import os
+from pathlib import Path
 
 from .data import ConfigData
 from .loss import ConfigLoss
@@ -15,19 +16,18 @@ class Config:
         self.batch_size = 4       # per-GPU, adjusted at runtime by train.py based on num_gpus
         self.mixed_precision = ['no', 'fp16', 'bf16', 'fp8'][2]
         self.compile = True
-        # inference.py only. Compiled preds are not byte-identical to eager (~.001 metric drift)
+        # inference.py and tutorials/batch_inference.py. Compiled preds are not byte-identical to eager (~.001 metric drift)
         # -> keep off for evals; auto-off at variable resolution (--resolution None).
         self.compile_inference = False
         self.precisionHigh = True
 
-        # Project-level path settings (auto-detect platform by file path)
-        platform = 'runpod' if os.path.abspath(__file__).startswith('/workspace') else 'H'
-        platform_index = ['runpod', 'H'].index(platform)
-        self.sys_home_dir = [
-            '/workspace',
-            '/mnt/shared-storage-gpfs2/single-cell/zhengpeng'
-        ][platform_index]
-        self.data_root_dir = os.path.join(self.sys_home_dir, 'datasets/others/dis')
+        # Root of datasets/ and weights/: the nearest folder holding datasets/others/dis, from the folder
+        # this repository sits in upwards; that folder itself if there is none.
+        data_subdir = 'datasets/others/dis'
+        repo_parent = Path(os.path.abspath(__file__)).parents[2]
+        self.sys_home_dir = str(next(
+            (d for d in (repo_parent, *repo_parent.parents) if os.path.isdir(d / data_subdir)), repo_parent))
+        self.data_root_dir = os.path.join(self.sys_home_dir, data_subdir)
 
         for sub_cfg_cls in (ConfigTask, ConfigData, ConfigModel, ConfigTrain, ConfigLoss, ConfigMisc):
             sub_cfg = sub_cfg_cls(self)
@@ -44,12 +44,22 @@ class Config:
                     f"(DINOv3 / ViT), got bb={bb_name!r}."
                 )
 
-        if self.compile and self.dynamic_size is not None:
-            raise ValueError(
-                "compile=True is incompatible with dynamic_size != None "
-                "(varying input shapes break the torch.compile graph). "
-                "Set compile=False to use dynamic_size."
-            )
+        if self.dynamic_size is not None:
+            if not (self.size == self.ir_size == self.or_size):
+                raise ValueError(
+                    "dynamic_size requires size == ir_size == or_size "
+                    "(every branch runs at the batch's own resolution)."
+                )
+            if self.load_all:
+                raise ValueError(
+                    "dynamic_size requires load_all=False "
+                    "(the load_all cache is pre-resized to a fixed data_size)."
+                )
+            if self.rand_seed is None:
+                raise ValueError(
+                    "dynamic_size requires rand_seed "
+                    "(every rank derives the size of each step from it)."
+                )
 
 
 config = Config()

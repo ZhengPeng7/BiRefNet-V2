@@ -11,11 +11,11 @@ from .decoder import Decoder
 from utils import get_model_complexity, get_model_speed
 
 
-class BiRefNet2(
+class BiRefNetV2(
     nn.Module,
     PyTorchModelHubMixin,
-    library_name="birefnet2",
-    repo_url="https://github.com/ZhengPeng7/BiRefNet2",
+    library_name="birefnet-v2",
+    repo_url="https://github.com/ZhengPeng7/BiRefNet-V2",
     tags=['Image Segmentation', 'Background Removal', 'Mask Generation', 'Dichotomous Image Segmentation', 'Camouflaged Object Detection', 'Salient Object Detection']
 ):
     def __init__(self, bb_pretrained=True):
@@ -39,8 +39,8 @@ class BiRefNet2(
         self.decoder = Decoder(channels)
 
         if self.config.freeze_bb:
-            # Optionally keep the last N DINOv3 transformer blocks trainable. n=0 → all bb frozen
-            # (byte-identical baseline). Unfrozen blocks get a low LR in model_optim.
+            # Optionally keep the last N DINOv3 transformer blocks trainable. n=0 → all bb frozen.
+            # Unfrozen blocks get a low LR in model_optim.
             n_unfreeze = self.config.unfreeze_bb_last_n
             unfrozen_blocks = set()
             if n_unfreeze > 0:
@@ -71,10 +71,12 @@ class BiRefNet2(
 
     def forward(self, x, gts=None):
         cfg = self.config
+        # Dynamic-size training runs every branch at the batch's own (H, W); inference keeps the config sizes.
+        dynamic_training = self.training and cfg.dynamic_size is not None
         # Decouple resolutions. When ir_size / or_size all equal size, every _resize_to
-        # short-circuits to identity → byte-equivalent to baseline.
-        x_bb = self._resize_to(x, cfg.size)
-        x_ir = self._resize_to(x, cfg.ir_size)
+        # short-circuits to identity.
+        x_bb = x if dynamic_training else self._resize_to(x, cfg.size)
+        x_ir = x if dynamic_training else self._resize_to(x, cfg.ir_size)
 
         x1, x2, x3, x4 = self.forward_enc(x_bb)
 
@@ -85,8 +87,8 @@ class BiRefNet2(
 
         or_ctx = None
         if self.training and self.decoder.or_module is not None:
-            x_or = self._resize_to(x, cfg.or_size)
-            gts_or = self._resize_to(gts, cfg.or_size)
+            x_or = x if dynamic_training else self._resize_to(x, cfg.or_size)
+            gts_or = gts if dynamic_training else self._resize_to(gts, cfg.or_size)
             or_ctx = self.decoder.or_module.prepare(x_or, gts_or, training=True)
 
         decoder_out = self.decoder(features, or_ctx=or_ctx)

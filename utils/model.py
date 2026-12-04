@@ -13,9 +13,7 @@ def count_flops_macs(model, input_size=(1, 3, 1024, 1024)) -> tuple[float, float
     """Count FLOPs and MACs via torch.utils.flop_counter.FlopCounterMode.
 
     Counts all matmul-class ops (conv / linear / bmm / SDPA attention) with their
-    full batch/token dimensions. The previous hook-based counter missed the token
-    dimension of nn.Linear (~1000x undercount on ViT backbones) and all functional
-    SDPA matmuls. Cheap elementwise/normalization ops are not counted (<0.1% here).
+    full batch/token dimensions. Cheap elementwise/normalization ops are not counted (<0.1% here).
     Returns (total_flops, total_macs); flops = 2 * macs by the matmul convention.
     """
     from torch.utils.flop_counter import FlopCounterMode

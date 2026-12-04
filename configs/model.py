@@ -17,8 +17,8 @@ class ConfigModel:
             self.or_gradient = {
                 # Aux target: gt_mpl | im_lap | im_lap_bilateral (default: texture-suppressed, GT-free)
                 'supervision_type': 'im_lap_bilateral',
-                'bilateral_sigma': 0.2,        # sigma_color (locked, do not re-sweep)
-                'feature_block': 'sepconv',    # 'sepconv' (depthwise-separable, default) | 'twobranch' (legacy, ablation)
+                'bilateral_sigma': 0.2,        # sigma_color
+                'feature_block': 'sepconv',    # 'sepconv' (depthwise-separable, default) | 'twobranch' (ablation)
                 'inject': True,                # gate decoder features with the edge signal; False = pure aux head
                 'hidden_channels': 16,
                 'loss': {'bce': 1.0},
@@ -57,8 +57,8 @@ class ConfigModel:
         if self.sgg_blk == 'SemanticallyGuidedGateWindowAttn':
             self.sgg_window_size = 16           # fixed window size
         if self.sgg_blk and 'Attn' in self.sgg_blk:
-            # Resolution-adaptive necessity: window attention at stage 4 (1024x1024) OOMs,
-            # so fall back to the light conv gate there.
+            # Resolution-adaptive: window attention at stage 4 (1024x1024) costs about a third more
+            # peak training memory, so the light conv gate is used there.
             self.sgg_blk_stage4 = 'SemanticallyGuidedGateConv'
 
         # Decoder block class. DualBranch = default; BasicDecBlk = plain-conv ablation
@@ -78,11 +78,11 @@ class ConfigModel:
                 'LKABlock',                           # 0: large-kernel depthwise attention (O(N), default)
                 'BoundaryAwareTransformerBlock',      # 1: boundary-aware self-attention (O(N²), fallback)
             ][0]
-            # DualBranch branch ablation (Table 3): default both True. Single-branch cells set one False
+            # DualBranch branch ablation: default both True. Set one False
             #   to isolate the local (boundary) vs global (context) branch.
             self.dual_branch_use_boundary = True   # local depthwise-conv branch
             self.dual_branch_use_context = True    # global context branch (LKA / attention)
-        # norm/act: LN/GELU default; BN/ReLU kept only for the modern-baseline ablation rows.
+        # norm/act: LN/GELU default; BN/ReLU for the modern-baseline ablation rows.
         self.norm = ['LN', 'BN'][0]
         self.act = ['GELU', 'ReLU'][0]
 
@@ -102,9 +102,9 @@ class ConfigModel:
         self.freeze_bb = 'dino_v3' in self.bb
         # Unfreeze the last K DINOv3 *semantic stages* (size-adaptive; stage boundaries from each
         # variant's out_indices, mirrored below): the derived unfreeze_bb_last_n block count is
-        # what birefnet2.py / model_optim.py consume. 0 = fully frozen.
+        # what birefnet_v2.py / model_optim.py consume. 0 = fully frozen.
         self.unfreeze_bb_last_stages = 1
-        self.bb_lr_mult = 0.05      # LR mult for unfrozen bb blocks (locked, do not re-sweep)
+        self.bb_lr_mult = 0.05      # LR mult for unfrozen bb blocks
         dino_v3_to_out_indices = {
             'dino_v3_s': (3, 5, 7, 11), 'dino_v3_s_plus': (3, 5, 7, 11), 'dino_v3_b': (3, 5, 7, 11),
             'dino_v3_l': (5, 11, 17, 23), 'dino_v3_h_plus': (7, 15, 23, 31), 'dino_v3_7b': (9, 19, 29, 39),
@@ -133,7 +133,7 @@ class ConfigModel:
 
         self.lat_blk = 'BasicLatBlk'
         self.dec_channels_inter = 64    # decoder block internal bottleneck channels
-        self.model = 'BiRefNet2'
+        self.model = 'BiRefNetV2'
 
         self.weights_root_dir = os.path.join(base.sys_home_dir, 'weights/cv')
         model_name_to_weights_file = {

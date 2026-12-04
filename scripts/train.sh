@@ -1,8 +1,8 @@
 #!/bin/bash
-# Example: ./scripts/train.sh BiRefNet2 0,1
+# Example: ./scripts/train.sh BiRefNet-V2 0,1
 # Run script
 # Settings of training & test for different tasks.
-method=${1:-"BiRefNet2"}
+method=${1:-"BiRefNet-V2"}
 task=$(python3 -m configs.config --print_task)
 case "${task}" in
     'DIS5K') epochs=50 && save_last=20 && save_step=2 ;;

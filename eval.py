@@ -81,8 +81,7 @@ def do_eval(args):
     os.makedirs(args.save_dir, exist_ok=True)
     for data_name in args.data_lst.split('+'):
         print('#' * 20, data_name, '#' * 20)
-        # Skip the testset only if NO method has predictions for it (checking just
-        # model_lst[0] silently skipped every other method on heterogeneous e_preds).
+        # Skip the testset only if NO method has predictions for it.
         if not any(glob(os.path.join(args.pred_root, m, data_name)) for m in args.model_lst):
             print(f'Skip dataset {data_name}.')
             continue
@@ -146,7 +145,7 @@ if __name__ == '__main__':
     parser.add_argument('--pred_root', type=str, help='prediction root', default='./e_preds')
     parser.add_argument('--data_lst', type=str, help='test datasets', default=config.testsets.replace(',', '+'))
     parser.add_argument('--save_dir', type=str, help='directory to save results', default='e_results')
-    parser.add_argument('--metrics', type=str, help='candidate competitors', default='+'.join(['S', 'MAE']))
+    parser.add_argument('--metrics', type=str, help='metrics to compute, joined by +, or all', default='+'.join(['S', 'MAE']))
     parser.add_argument('--ckpt_folder', type=str, default=None, help='Only evaluate methods from this ckpt folder (matches inference.py --ckpt_folder)')
     parser.add_argument('--force', action='store_true', help='Re-evaluate all methods, even if already in log file (default: skip methods whose method name is already in the log)')
     parser.add_argument('--num_workers', type=int, default=8, help='process-pool size for per-image metric computation')

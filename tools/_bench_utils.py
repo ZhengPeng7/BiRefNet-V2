@@ -11,20 +11,22 @@ from pathlib import Path
 import torch
 
 
-PROJ_ROOT = Path(__file__).resolve().parent.parent          # BiRefNet2/
+PROJ_ROOT = Path(__file__).resolve().parent.parent          # BiRefNet-V2/
 DATA_DIR = Path(__file__).resolve().parent / 'data'
 JSON_PATH = DATA_DIR / 'benchmark_data.json'
 
 
 def setup_project_path():
-    """Insert BiRefNet2/ on sys.path and chdir there (for relative ckpt/pred paths;
-    configs itself is CWD-independent since the misc.py anchor fix)."""
+    """Insert BiRefNet-V2/ on sys.path and chdir there (for relative ckpt/pred paths;
+    configs itself is CWD-independent)."""
     if str(PROJ_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJ_ROOT))
     os.chdir(PROJ_ROOT)
 
 
 def load_json() -> dict:
+    if not JSON_PATH.exists():
+        return {'_meta': {}, 'methods': {}}
     with open(JSON_PATH) as f:
         return json.load(f)
 
@@ -37,11 +39,9 @@ def save_json(data: dict) -> None:
 
 
 def update_method(method: str, mutator) -> dict:
-    """Read JSON, run mutator(method_dict) in place, write back. Preserves other methods."""
+    """Read JSON (created on first use), run mutator(method_dict) in place, write back. Preserves other methods."""
     data = load_json()
-    if method not in data['methods']:
-        raise KeyError(f"Method '{method}' not in benchmark_data.json. Add a stub first.")
-    mutator(data['methods'][method])
+    mutator(data['methods'].setdefault(method, {}))
     from datetime import date
     data['_meta']['last_updated'] = date.today().isoformat()
     save_json(data)
@@ -49,19 +49,19 @@ def update_method(method: str, mutator) -> dict:
 
 
 def build_model(method: str, pretrained: bool = True):
-    """Build a model by name. Currently only 'BiRefNet2' supported."""
-    if method == 'BiRefNet2':
+    """Build a model by name. Currently only 'BiRefNetV2' supported."""
+    if method == 'BiRefNetV2':
         setup_project_path()
-        from models.birefnet2.birefnet2 import BiRefNet2
-        return BiRefNet2(bb_pretrained=pretrained)
+        from models.birefnet_v2.birefnet_v2 import BiRefNetV2
+        return BiRefNetV2(bb_pretrained=pretrained)
     raise ValueError(f"Unknown method: {method}")
 
 
 def set_config_resolution(res: int):
     """Pin config.size/ir_size/or_size (+ derived max_size) to res x res.
 
-    BiRefNet2.forward resizes its input to config.size / config.ir_size internally
-    (birefnet2._resize_to), so sweeping only the input tensor measures config.size,
+    BiRefNetV2.forward resizes its input to config.size / config.ir_size internally
+    (birefnet_v2._resize_to), so sweeping only the input tensor measures config.size,
     not `res`. The model reads the config singleton live at forward time and has no
     build-time consumer of size, so mutating the singleton retargets an already-built
     model without rebuilding. Call before each per-resolution measurement.

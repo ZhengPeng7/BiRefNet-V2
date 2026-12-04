@@ -15,8 +15,9 @@ Image.MAX_IMAGE_PIXELS = None       # remove DecompressionBombWarning
 
 
 class MyData(data.Dataset):
-    def __init__(self, datasets, data_size, is_train=True):
+    def __init__(self, datasets, data_size, is_train=True, list_file=None):
         # data_size is None when using dynamic_size or data_size is manually set to None (for inference in the original size).
+        # list_file (config.train_list format) replaces listing the datasets' im/ folders.
         self.is_train = is_train
         self.data_size = data_size
         self.load_all = config.load_all
@@ -28,21 +29,27 @@ class MyData(data.Dataset):
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ])
         self.transform_label = transforms.ToTensor()
-        dataset_root = os.path.join(config.data_root_dir, config.task)
-        self.image_paths = []
-        for dataset in datasets.split('+'):
-            image_root = os.path.join(dataset_root, dataset, 'im')
-            self.image_paths += [os.path.join(image_root, p) for p in os.listdir(image_root) if any(p.endswith(ext) for ext in valid_extensions)]
-        self.label_paths = []
-        for p in self.image_paths:
-            p_base, _ = os.path.splitext(p.replace('/im/', '/gt/'))
-            for ext in valid_extensions:
-                p_gt = p_base + ext
-                if os.path.exists(p_gt):
-                    self.label_paths.append(p_gt)
-                    break
-            else:
-                print('Not exists:', p_gt)
+        if list_file is None:
+            dataset_root = os.path.join(config.data_root_dir, config.task)
+            self.image_paths = []
+            for dataset in datasets.split('+'):
+                image_root = os.path.join(dataset_root, dataset, 'im')
+                self.image_paths += [os.path.join(image_root, p) for p in os.listdir(image_root) if any(p.endswith(ext) for ext in valid_extensions)]
+            self.label_paths = []
+            for p in self.image_paths:
+                p_base, _ = os.path.splitext(p.replace('/im/', '/gt/'))
+                for ext in valid_extensions:
+                    p_gt = p_base + ext
+                    if os.path.exists(p_gt):
+                        self.label_paths.append(p_gt)
+                        break
+                else:
+                    print('Not exists:', p_gt)
+        else:
+            with open(list_file, encoding='utf-8') as f:
+                pairs = [line.rstrip('\n').split('\t') for line in f if line.strip() and not line.startswith('#')]
+            self.image_paths = [os.path.join(config.data_root_dir, im_rel) for im_rel, _ in pairs]
+            self.label_paths = [os.path.join(config.data_root_dir, gt_rel) for _, gt_rel in pairs]
 
         if len(self.label_paths) != len(self.image_paths):
             set_image_paths = {os.path.splitext(p.split(os.sep)[-1])[0] for p in self.image_paths}
@@ -90,12 +97,15 @@ class MyData(data.Dataset):
         return bg
 
     def __getitem__(self, index):
+        data_size = self.data_size
+        if self.is_train and config.dynamic_size is not None:
+            index, data_size = index    # (sample index, (W, H)) from DynamicSizeBatchSampler
         if self.load_all:
             image = self.images_loaded[index]
             label = self.labels_loaded[index]
         else:
-            image = path_to_image(self.image_paths[index], size=self.data_size, color_type='rgb')
-            label = path_to_image(self.label_paths[index], size=self.data_size, color_type='gray')
+            image = path_to_image(self.image_paths[index], size=data_size, color_type='rgb')
+            label = path_to_image(self.label_paths[index], size=data_size, color_type='gray')
 
         if self.is_train:
             if (not config.background_color_synthesis) and config.data_aug_bg_replace_prob and random.random() < config.data_aug_bg_replace_prob:
@@ -140,8 +150,7 @@ class MyData(data.Dataset):
 
         # At present, we use fixed sizes in inference, instead of consistent dynamic size with training.
         if self.is_train:
-            if config.dynamic_size is None:
-                image, label = self.transform_image(image), self.transform_label(label)
+            image, label = self.transform_image(image), self.transform_label(label)
         else:
             size_div_32 = (image.size[0] // 32 * 32, image.size[1] // 32 * 32)
             if image.size != size_div_32:
@@ -156,26 +165,3 @@ class MyData(data.Dataset):
 
     def __len__(self):
         return len(self.image_paths)
-
-
-def custom_collate_fn(batch):
-    if config.dynamic_size:
-        dynamic_size = tuple(sorted(config.dynamic_size))
-        data_size = (random.randint(dynamic_size[0][0], dynamic_size[0][1]) // 32 * 32, random.randint(dynamic_size[1][0], dynamic_size[1][1]) // 32 * 32)
-    else:
-        data_size = config.max_size
-    transform_image = transforms.Compose([
-        transforms.Resize(data_size[::-1]),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-    ])
-    transform_label = transforms.Compose([
-        transforms.Resize(data_size[::-1]),
-        transforms.ToTensor(),
-    ])
-
-    new_batch = [(transform_image(image), transform_label(label)) for image, label in batch]
-    images, labels = zip(*new_batch)
-    images = data.default_collate(images)
-    labels = data.default_collate(labels)
-    return images, labels

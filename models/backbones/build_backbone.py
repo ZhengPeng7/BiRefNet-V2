@@ -8,7 +8,7 @@ from models.backbones.dino_v3 import dino_v3_s, dino_v3_s_plus, dino_v3_b, dino_
 from configs.config import config
 
 
-# Name → builder registry (config.bb selects by string; replaces eval()).
+# Name → builder registry (config.bb selects by string).
 BACKBONE_BUILDERS = {
     'pvt_v2_b0': pvt_v2_b0, 'pvt_v2_b1': pvt_v2_b1, 'pvt_v2_b2': pvt_v2_b2, 'pvt_v2_b5': pvt_v2_b5,
     'swin_v1_t': swin_v1_t, 'swin_v1_s': swin_v1_s, 'swin_v1_b': swin_v1_b, 'swin_v1_l': swin_v1_l,

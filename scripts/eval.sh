@@ -1,5 +1,5 @@
 #!/bin/bash
-# Example: ./scripts/eval.sh e_preds ckpts/BiRefNet2
+# Example: ./scripts/eval.sh e_preds ckpts/BiRefNet-V2
 # CPU-only evaluation, testsets in series; per-testset console (progress bars) goes to
 # e_logs/{testset}_eval.log, the terminal shows stage lines + result tables.
 

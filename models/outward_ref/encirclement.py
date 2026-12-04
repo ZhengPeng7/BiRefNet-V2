@@ -1,9 +1,9 @@
 """EncirclementOR: directional outward-ray enclosure field (config.out_ref == 'encircle').
 
-Default OR strategy (round-2 winner). For each pixel, in 8 outward directions, the cumulative-max
+For each pixel, in 8 outward directions, the cumulative-max
 of the soft mask measures whether foreground is hit going outward; the mean over directions is a
-per-pixel ENCLOSURE field. enc high + mask low = a background gap enclosed by FG (a hole, DIS
-failure #1); mask high + enc low = an unsupported foreground tip (thin protrusion to protect).
+per-pixel ENCLOSURE field. enc high + mask low = a background gap enclosed by FG (a hole);
+mask high + enc low = an unsupported foreground tip (thin protrusion to protect).
 A LOCAL ray-cast estimate that survives where flood-fill's global background mass collapses;
 computable from the prediction alone at inference. The enclosure field is both injected into the
 decoder features / final pred AND deep-supervised against the GT enclosure field.

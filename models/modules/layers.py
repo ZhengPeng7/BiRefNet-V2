@@ -8,7 +8,8 @@ from configs.config import config
 
 class SemanticallyGuidedGateConv(nn.Module):
     """Convolutional SGG: fuses semantic + detail via 1x1 + 3x3 depthwise-separable convs into a
-    sigmoid gate. Purely local, cheap at any resolution (used at stage 4 where attention OOMs)."""
+    sigmoid gate. Purely local, cheap at any resolution (used at stage 4, where window attention costs
+    about a third more peak training memory)."""
     def __init__(self, semantic_channels, high_freq_channels):
         super().__init__()
 
@@ -110,7 +111,8 @@ class SimpleConvs(nn.Module):
 
 class SemanticallyGuidedGateWindowAttn(nn.Module):
     """Window cross-attention SGG: detail queries semantic (key/value) per 16x16 window, O(N*W^2).
-    Cheap at low res; window attention memory grows with resolution (stage 4 OOMs -> Conv gate there)."""
+    Cheap at low res; window attention memory grows with resolution (about a third more peak training
+    memory at stage 4 -> Conv gate there)."""
     def __init__(self, semantic_channels, high_freq_channels):
         super().__init__()
         self.window_size = getattr(config, 'sgg_window_size', 16)
@@ -214,7 +216,7 @@ class BasicLatBlk(nn.Module):
         return self.conv(x)
 
 
-# Name → class registries (config selects by string; replaces eval() so IDEs can
+# Name → class registries (config selects by string, so IDEs can
 # resolve references and there is no arbitrary-code-execution surface).
 SGG_REGISTRY = {
     'SemanticallyGuidedGateConv': SemanticallyGuidedGateConv,

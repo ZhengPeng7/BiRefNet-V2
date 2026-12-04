@@ -52,7 +52,7 @@ def main():
     if accelerator.is_main_process:
         tb_writer = SummaryWriter(log_dir=os.path.join(args.ckpt_dir, f"tb_logs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"))
     else:
-        # Have tried all methods but still unable to solve it by torch 2.9.1. Problems exist in 1x1 convs in ASPP, inward_ref, etc.
+        # Unresolved as of torch 2.9.1; it comes from 1x1 convs in ASPP, inward_ref, etc.
         warnings.filterwarnings("ignore", message="Grad strides do not match bucket view strides", category=UserWarning)
         tb_writer = None
 
@@ -79,6 +79,7 @@ def main():
                 if save_dtype is not None:
                     state_dict = {k: v.to(save_dtype) if v.is_floating_point() else v for k, v in state_dict.items()}
                 torch.save(state_dict, os.path.join(args.ckpt_dir, f'epoch_{epoch}.pth'))
+                del state_dict  # the bf16 copy would otherwise stay on the GPU until the next save
         if sum(config.refine_last_dict_scales.values()) > 0 and epoch == args.epochs - config.refined_last_epochs and epoch < args.epochs:
             trainer.pix_loss.adapt_losses_for_refined_training(refine_last_dict_scales=config.refine_last_dict_scales)
             args.logger.info(f'Refined training activated at epoch {epoch}. Loss weights: {trainer.pix_loss.lambdas_pix_last}')

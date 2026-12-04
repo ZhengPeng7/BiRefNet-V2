@@ -1,20 +1,24 @@
 """Max TRAINABLE resolution under the real training setting (the train.py path).
 
 Unlike bench_max_res_full.py (single GPU, eager, synthetic loss, no optimizer), every probe here
-replays train.py: torchrun DDP + accelerate (config.mixed_precision) + torch.compile (config.compile)
-+ PixLoss (+ OR loss) + Lion step + lr_scheduler.step(), with config.batch_size = per-GPU bs.
+replays train.py: accelerate (config.mixed_precision) + torch.compile (config.compile) + PixLoss (+ OR loss)
++ Lion step + lr_scheduler.step(), with config.batch_size = per-GPU bs. --nproc 1 runs one plain python
+process (no torchrun, no DDP wrapper); --nproc N>1 runs torchrun DDP exactly like train.py.
 
-Driver (default): ladder + GRAN bisection; each probe is its own `torchrun` subprocess, so an OOM on
-any rank (torchrun then kills the other ranks) or a hang (timeout) cannot poison the next probe.
+Driver (default): ladder + GRAN bisection; each probe is its own subprocess, so an OOM on any rank
+(torchrun then kills the other ranks) or a hang (timeout) cannot poison the next probe.
 Worker (--probe RES --bs B): one rank of that probe; runs --steps real training steps (step 1 includes
 the compile) and writes its peak VRAM to --out_dir/probe_<res>_bs<B>_rank<k>.json.
+A missing backbone weight file is not an error: the backbone is randomly initialised (peak VRAM is
+shape-driven) and env.pretrained_weights_loaded records it, as in bench_max_res_full.py.
 
-Usage (from BiRefNet2/, same env as training):
+Usage (from BiRefNet-V2/, same env as training):
     python tools/bench_max_res_train.py                       # all GPUs, bs 1 2 4, full ladder
     python tools/bench_max_res_train.py --nproc 2 --train_bs 2
+    python tools/bench_max_res_train.py --nproc 1 --train_bs 1 --train_ladder 1920 2432 2944   # single GPU
     python tools/bench_max_res_train.py --train_ladder 1024 --train_bs 1 --no_write   # smoke
-Artifacts: tools/data/max_res_train_<gpu_tag>_ddp<N>.{json,md}; benchmark_data.json keys
-<gpu_tag>_train_ddp<N>_bs<B> under max_trainable_resolution.
+Artifacts: tools/data/max_res_train_<gpu_tag>_<mode>.{json,md} with mode = 1gpu | ddp<N>; benchmark_data.json
+keys <gpu_tag>_train_<mode>_bs<B> under max_trainable_resolution.
 """
 import argparse
 import glob
@@ -68,6 +72,10 @@ def worker(args):
     from utils import set_seed
 
     config.batch_size = args.bs
+    import models.backbones.build_backbone as bb_module
+    pretrained_loaded = os.path.isfile(config.bb_weights[config.bb])
+    if not pretrained_loaded:  # shape-driven measurement: random init when the weight file is absent
+        bb_module.load_weights = lambda model, _name: model
     accelerator = get_accelerator(mixed_precision=config.mixed_precision)
     device = accelerator.local_process_index
     rank, world = accelerator.process_index, accelerator.num_processes
@@ -79,11 +87,12 @@ def worker(args):
            'peak_mb': -1.0, 'step_peak_mb': [], 'step_reserved_mb': [], 'step_free_mb': [], 'step_seconds': []}
     if rank == 0:
         out['gpu_tag'] = bu.gpu_tag()
-        out['env'] = env_snapshot(pretrained_loaded=True)
+        out['env'] = env_snapshot(pretrained_loaded=pretrained_loaded)
         out['env'].update(nproc=world, per_gpu_bs=args.bs, compile=config.compile,
                           mixed_precision=config.mixed_precision, precisionHigh=config.precisionHigh,
-                          optimizer=config.optimizer, setting='train.py path: torchrun DDP + accelerate + '
-                          'torch.compile + PixLoss(+OR) + Lion step')
+                          optimizer=config.optimizer,
+                          setting='train.py path: ' + ('single process, no DDP' if world == 1 else 'torchrun DDP')
+                          + ' + accelerate + torch.compile + PixLoss(+OR) + Lion step')
     try:
         model, optimizer, lr_scheduler = init_models_optimizers(_Loader(), targs, device)
         model, optimizer, lr_scheduler = accelerator.prepare(model, optimizer, lr_scheduler)
@@ -135,9 +144,9 @@ def worker(args):
 def run_probe(args, bs: int, res: int) -> dict:
     for f in glob.glob(os.path.join(args.out_dir, f'probe_{res}_bs{bs}_rank*.json')):
         os.remove(f)
-    cmd = [sys.executable, '-m', 'torch.distributed.run', '--standalone', '--nproc_per_node', str(args.nproc),
-           os.path.abspath(__file__), '--probe', str(res), '--bs', str(bs), '--steps', str(args.steps),
-           '--out_dir', args.out_dir, '--model', args.model]
+    launcher = [] if args.nproc == 1 else ['-m', 'torch.distributed.run', '--standalone', '--nproc_per_node', str(args.nproc)]
+    cmd = [sys.executable, *launcher, os.path.abspath(__file__), '--probe', str(res), '--bs', str(bs),
+           '--steps', str(args.steps), '--out_dir', args.out_dir, '--model', args.model]
     t0 = time.perf_counter()
     reason = None
     try:
@@ -167,7 +176,9 @@ def driver(args):
         args.nproc = int(subprocess.run([sys.executable, '-c', 'import torch; print(torch.cuda.device_count())'],
                                         capture_output=True, text=True, check=True).stdout.strip())
     os.makedirs(args.out_dir, exist_ok=True)
-    print(f"max trainable resolution, train.py setting, {args.nproc} GPU(s) via torchrun, per-GPU bs {args.train_bs}")
+    mode = '1gpu' if args.nproc == 1 else f'ddp{args.nproc}'
+    launch = 'single process (no DDP)' if args.nproc == 1 else 'torchrun DDP'
+    print(f"max trainable resolution, train.py setting, {args.nproc} GPU(s) {launch}, per-GPU bs {args.train_bs}")
     results, env, tag = {}, None, None
     for bs in args.train_bs:
         def probe(res, _bs=bs):
@@ -176,24 +187,25 @@ def driver(args):
             env, tag = env or p.pop('env'), tag or p.pop('gpu_tag')
             p.pop('env', None), p.pop('gpu_tag', None)
             return p
-        results[f'bs{bs}'] = find_max_res(probe, list(args.train_ladder), f'train ddp{args.nproc} bs={bs}')
+        results[f'bs{bs}'] = find_max_res(probe, list(args.train_ladder), f'train {mode} bs={bs}')
     print('\n' + '=' * 60)
     lines = [f"# Max trainable resolution (train.py setting) - {env['gpu_name'] if env else '?'} ({env['gpu_vram_gb'] if env else '?'} GB), "
-             f"{args.nproc} GPU(s) DDP", '',
+             f"{args.nproc} GPU(s), {launch}", '',
              f"- date: {env['date'] if env else '?'}  host: {env['hostname'] if env else '?'}",
              f"- torch {env['torch'] if env else '?'}, cuda {env['cuda'] if env else '?'}, {env['mixed_precision'] if env else '?'}, "
              f"compile={env['compile'] if env else '?'}, optimizer={env['optimizer'] if env else '?'}, {args.steps} real steps per probe",
              f"- setting: {env['setting'] if env else '?'}", '']
     for bs, r in results.items():
-        lines.append(f"- max trainable res ({args.nproc} GPUs x per-GPU {bs}, global batch {args.nproc * int(bs[2:])}): **{r['max_ok']}** "
+        who = f"1 GPU, {bs}" if args.nproc == 1 else f"{args.nproc} GPUs x per-GPU {bs}, global batch {args.nproc * int(bs[2:])}"
+        lines.append(f"- max trainable res ({who}): **{r['max_ok']}** "
                      f"(first fail {r['first_fail']}: {r.get('fail_reason')}; peak "
                      f"{next((p['peak_mb'] for p in r['probes'] if p['ok'] and p['res'] == r['max_ok']), '?')} MiB per GPU at max)")
     print('\n'.join(lines) + '\n' + '=' * 60)
     if args.no_write or env is None:
         return
     tag = tag or 'unknown_gpu'
-    out_json = bu.DATA_DIR / f'max_res_train_{tag}_ddp{args.nproc}.json'
-    out_md = bu.DATA_DIR / f'max_res_train_{tag}_ddp{args.nproc}.md'
+    out_json = bu.DATA_DIR / f'max_res_train_{tag}_{mode}.json'
+    out_md = bu.DATA_DIR / f'max_res_train_{tag}_{mode}.md'
     bu.DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(out_json, 'w') as f:
         json.dump({'_meta': {'script': 'bench_max_res_train.py', 'model': args.model, 'nproc': args.nproc, 'steps': args.steps},
@@ -203,18 +215,18 @@ def driver(args):
     def mutate(m):
         m.setdefault('max_trainable_resolution', {})
         for bs, r in results.items():
-            m['max_trainable_resolution'][f'{tag}_train_ddp{args.nproc}_{bs}'] = r['max_ok']
+            m['max_trainable_resolution'][f'{tag}_train_{mode}_{bs}'] = r['max_ok']
     bu.update_method(args.model, mutate)
     print(f"\nARTIFACTS:\n  {out_json}\n  {out_md}\n  {bu.JSON_PATH}  (max_trainable_resolution keys updated)")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNet2')
+    parser.add_argument('--model', default='BiRefNetV2')
     parser.add_argument('--probe', type=int, default=None, help='worker mode: resolution of this probe (set by the driver)')
     parser.add_argument('--bs', type=int, default=1, help='worker mode: per-GPU batch size of this probe')
     parser.add_argument('--steps', type=int, default=2, help='real training steps per probe (step 1 includes compile)')
-    parser.add_argument('--nproc', type=int, default=None, help='GPUs per probe (torchrun --nproc_per_node); default: all')
+    parser.add_argument('--nproc', type=int, default=None, help='GPUs per probe (1 = plain python, >1 = torchrun DDP); default: all')
     parser.add_argument('--train_bs', type=int, nargs='+', default=[1, 2, 4], help='per-GPU batch sizes to search')
     parser.add_argument('--train_ladder', type=int, nargs='+', default=[1024, 1536, 2048, 2560, 3072, 3584, 4096, 5120, 6144])
     parser.add_argument('--timeout', type=int, default=1800, help='seconds per probe before it counts as failed')

@@ -198,7 +198,7 @@ class LKABlock(nn.Module):
 class DualBranchDISBlock(nn.Module):
     def __init__(self, dim, num_heads=8, mlp_ratio=2.):
         super().__init__()
-        # Branch ablation (Table 3): default both True = full dual branch.
+        # Branch ablation: default both True = full dual branch.
         self.use_boundary = getattr(config, 'dual_branch_use_boundary', True)
         self.use_context = getattr(config, 'dual_branch_use_context', True)
 

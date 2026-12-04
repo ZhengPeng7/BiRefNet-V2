@@ -1,14 +1,12 @@
 # Custom
-.claude/
-=10.1
-DEBUG.md
-CODE_REVIEW*.md
 comparisons/
 preds-*/
 *.onnx
 frames-video_*/
 images_todo/
 predictions/
+*-predictions/
+tutorials/pred_results/
 *.mp4
 *.avi
 e_*
@@ -16,6 +14,7 @@ tools/vis_res/
 tools/data/
 .vscode
 ckpts/
+data_lists/
 preds/
 nohup.*
 tmp*

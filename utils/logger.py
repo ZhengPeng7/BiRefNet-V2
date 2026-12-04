@@ -6,7 +6,7 @@ from functools import wraps
 
 class Logger:
     def __init__(self, path="training.log", accelerator=None):
-        self.logger = logging.getLogger('BiRefNet2')
+        self.logger = logging.getLogger('BiRefNet-V2')
         self.stdout_handler = logging.StreamHandler()
         self.stdout_handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
         self.logger.addHandler(self.stdout_handler)
@@ -141,8 +141,6 @@ class PerformanceProfiler:
         if batch_overhead / total > 0.15:
             logger.info("⚠️  BATCH OVERHEAD is high (>15% of time)")
             logger.info("   → This includes: data prep, loss computation, logging")
-            logger.info("   → If OT Loss is enabled, check if it's too expensive")
-            logger.info("   → Reduce num_samples in OTLoss if needed")
 
         if backward / total > 0.35:
             logger.info("⚠️  BACKWARD PASS is a bottleneck (>35% of time)")

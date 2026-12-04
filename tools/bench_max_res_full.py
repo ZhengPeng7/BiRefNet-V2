@@ -1,6 +1,6 @@
-"""One-click, detailed max-resolution benchmark for a (possibly throwaway) GPU machine.
+"""One-click, detailed max-resolution benchmark.
 
-Measures, in one run, everything worth keeping before the machine is deleted:
+Measures, in one run:
   1. environment snapshot (GPU/driver/CUDA/torch/cudnn/host/date)
   2. max TRAINABLE resolution  (bf16 fwd+bwd, synthetic loss) per batch size,
      coarse ladder + 128-px binary-search refinement, peak VRAM per probe
@@ -10,19 +10,21 @@ Measures, in one run, everything worth keeping before the machine is deleted:
 All measurements are weight-agnostic (shape-driven compute/memory): if pretrained
 backbone weights are absent on this machine, the model falls back to random init
 and the report records pretrained_weights_loaded=false. Note: the trainable probe
-is one fwd+bwd (no optimizer state); Lion state for the 9.6M trainable params
-adds only tens of MB.
+is one fwd+bwd (no optimizer state).
 
-Artifacts (commit/sync these back before deleting the machine):
+Artifacts:
   tools/data/max_res_detailed_<gpu_tag>.json   - full per-probe detail
   tools/data/max_res_detailed_<gpu_tag>.md     - human summary (paste-ready)
   tools/data/benchmark_data.json               - max_trainable_resolution keys updated
+A stage skipped with --skip_train / --skip_fps keeps the section an earlier run wrote to the same
+max_res_detailed file; _meta.kept_sections lists each kept section with the env it was measured in.
 
 Usage:
-    conda activate cv
+    conda activate birefnet-v2
     python tools/bench_max_res_full.py                       # full run (~20-40 min)
     python tools/bench_max_res_full.py --train_bs 1          # single batch size
     python tools/bench_max_res_full.py --skip_fps            # skip FPS curve
+    python tools/bench_max_res_full.py --skip_train --skip_fps   # max inference resolution only
 """
 import os
 # Must precede torch import; reduces fragmentation-induced false OOMs during bisect.
@@ -41,7 +43,7 @@ from bench_max_res import try_train_step
 from bench_fps import measure_fps
 
 
-GRAN = 128  # resolution grid; all project-validated resolutions are multiples of 128
+GRAN = 128  # resolution grid
 
 
 def env_snapshot(pretrained_loaded: bool) -> dict:
@@ -150,7 +152,7 @@ def find_max_res(probe_fn, ladder: list[int], label: str) -> dict:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNet2')
+    parser.add_argument('--model', default='BiRefNetV2')
     parser.add_argument('--train_bs', type=int, nargs='+', default=[1, 4],
                         help='Batch sizes for the max trainable resolution search')
     parser.add_argument('--train_ladder', type=int, nargs='+',
@@ -161,7 +163,10 @@ def main():
                         default=[1024, 1280, 1536, 2048, 2560, 3072, 4096])
     parser.add_argument('--fps_runs', type=int, default=20)
     parser.add_argument('--skip_fps', action='store_true')
+    parser.add_argument('--skip_train', action='store_true', help='skip the trainable search (--train_bs ignored)')
     args = parser.parse_args()
+    if args.skip_train:
+        args.train_bs = []
 
     if not torch.cuda.is_available():
         raise RuntimeError('CUDA required.')
@@ -181,9 +186,20 @@ def main():
     print(json.dumps(results['env'], indent=2))
 
     # Incremental dump after every stage: a late crash must not lose earlier
-    # measurements (this may be a paid throwaway machine).
+    # measurements.
     tag = bu.gpu_tag()
     out_json = bu.DATA_DIR / f'max_res_detailed_{tag}.json'
+
+    # A skipped stage keeps the section an earlier run wrote to this file instead of blanking it;
+    # _meta.kept_sections maps each kept section to the env it was measured in.
+    skipped = [k for k, skip in (('max_trainable_resolution', args.skip_train),
+                                 ('fps_curve_bs1_bf16', args.skip_fps)) if skip]
+    previous = json.loads(out_json.read_text()) if skipped and out_json.exists() else {}
+    kept = {k: previous[k] for k in skipped if previous.get(k)}
+    if kept:
+        kept_before = previous['_meta'].get('kept_sections', {})
+        results.update(kept)
+        results['_meta']['kept_sections'] = {k: kept_before.get(k, previous['env']) for k in kept}
 
     def dump():
         with open(out_json, 'w') as f:
@@ -193,7 +209,7 @@ def main():
     dump()
 
     # --- 1. max trainable resolution per batch size ---
-    results['max_trainable_resolution'] = {}
+    results.setdefault('max_trainable_resolution', {})
     for bs in args.train_bs:
         print(f"\n=== Max TRAINABLE resolution (bf16 fwd+bwd, bs={bs}) ===")
         results['max_trainable_resolution'][f'bs{bs}'] = find_max_res(
@@ -233,7 +249,7 @@ def main():
         m['max_trainable_resolution'] = existing
     bu.update_method(args.model, mutate)
 
-    # human summary, paste-ready for machine_related.md
+    # human summary, paste-ready
     env = results['env']
     lines = [f"# Max-resolution benchmark - {env['gpu_name']} ({env['gpu_vram_gb']} GB)",
              '',
@@ -247,9 +263,10 @@ def main():
         return (f"- {label}: **{r['max_ok']}** "
                 f"(first fail {r['first_fail']}: {why}; peak {peak} MiB at max)")
 
-    for bs in args.train_bs:
-        lines.append(summary_line(f'max trainable res (bs={bs})',
-                                  results['max_trainable_resolution'][f'bs{bs}']))
+    for key, kept_env in results['_meta'].get('kept_sections', {}).items():
+        lines.insert(-1, f"- {key}: kept from the run of {kept_env['date']} (torch {kept_env['torch']})")
+    for key, r in results['max_trainable_resolution'].items():
+        lines.append(summary_line(f"max trainable res (bs={key.removeprefix('bs')})", r))
     lines.append(summary_line('max inference res (bs=1)',
                               results['max_inference_resolution']['bs1']))
     if 'fps_curve_bs1_bf16' in results:
@@ -261,7 +278,7 @@ def main():
     print('\n' + '=' * 60)
     print('\n'.join(lines))
     print('=' * 60)
-    print(f"\nARTIFACTS (sync these back BEFORE deleting this machine):")
+    print(f"\nARTIFACTS:")
     print(f"  {out_json}")
     print(f"  {out_md}")
     print(f"  {bu.JSON_PATH}  (max_trainable_resolution keys updated)")

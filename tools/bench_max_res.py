@@ -6,9 +6,9 @@ Each swept resolution re-pins config.size/ir_size/or_size (see
 _bench_utils.set_config_resolution) so the tested resolution is real.
 
 Usage:
-    conda activate cv
-    python tools/bench_max_res.py --model BiRefNet2 --bs 1
-    python tools/bench_max_res.py --model BiRefNet2 --bs 1 --resolutions 1024 1280 1536
+    conda activate birefnet-v2
+    python tools/bench_max_res.py --model BiRefNetV2 --bs 1
+    python tools/bench_max_res.py --model BiRefNetV2 --bs 1 --resolutions 1024 1280 1536
 """
 import argparse
 import gc
@@ -62,7 +62,7 @@ def try_train_step(model, bs: int, resolution: int) -> tuple[bool, float]:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='BiRefNet2')
+    parser.add_argument('--model', default='BiRefNetV2')
     parser.add_argument('--bs', type=int, default=1)
     parser.add_argument(
         '--resolutions', type=int, nargs='+',

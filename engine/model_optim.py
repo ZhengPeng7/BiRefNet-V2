@@ -3,13 +3,13 @@ import torch
 import torch.optim as optim
 
 from utils import check_state_dict
-from models.birefnet2 import BiRefNet2
+from models.birefnet_v2 import BiRefNetV2
 from configs.config import config
 
 
 def init_models_optimizers(train_loader, args, device):
-    if config.model == 'BiRefNet2':
-        model = BiRefNet2(bb_pretrained=not os.path.isfile(str(args.finetune)))
+    if config.model == 'BiRefNetV2':
+        model = BiRefNetV2(bb_pretrained=not os.path.isfile(str(args.finetune)))
     else:
         print(f'Undefined model: {config.model}.')
         return None
@@ -23,13 +23,17 @@ def init_models_optimizers(train_loader, args, device):
             args.logger.info(f"=> finetune weights not found: '{args.finetune}'")
     model = model.to(device)
     if config.compile:
-        model = torch.compile(model, mode='default')
+        if config.dynamic_size is not None:
+            from engine.dynamic_compile import compile_regions
+            model = compile_regions(model, config.dynamic_size['compile'])
+        else:
+            model = torch.compile(model, mode='default')
     if config.precisionHigh:
         # torch==2.9.x has a warning of legacy deprecation on this, but fixed in 2.10.0.
         torch.set_float32_matmul_precision('high')
 
-    # Low-LR group (bb_lr_mult) only when unfreeze_bb_last_n > 0; otherwise a single group
-    # (byte-identical to pre-unfreeze). is_bb strips _orig_mod. and keys on the backbone attr name.
+    # Low-LR group (bb_lr_mult) only when unfreeze_bb_last_n > 0; otherwise a single group.
+    # is_bb strips _orig_mod. and keys on the backbone attr name.
     if config.unfreeze_bb_last_n > 0:
         is_bb = lambda n: n.replace('_orig_mod.', '').startswith('bb.')
         trainable = [(n, p) for n, p in model.named_parameters() if p.requires_grad]

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""SOTA radar plot for the BiRefNet2 TPAMI paper (single-column).
+"""SOTA radar plot for the BiRefNet-V2 TPAMI paper (single-column).
 
 One metric (S_m) on 11 axes (DIS5K + HRSOD + COD), three lines:
     - per-task specialist (PDFNet / PGNet / ZoomNeXt, see SPECIALIST)
     - BiRefNet (v1)
-    - BiRefNet-v2 (Ours)
+    - BiRefNet-V2 (Ours)
 
-The canvas width is pinned to the IEEE column (3.5 in) so LaTeX renders 1:1 with no font
-shrinkage; the canvas height and the radar size are solved from measured label extents so
-every ink margin equals EDGE_PAD. The radius starts at R_MIN, not 0 (the caption discloses it).
+The canvas width is pinned to 0.8 x the IEEE column (2.8 in; the paper includes it at .8 line width)
+so LaTeX renders 1:1 with no font shrinkage; the canvas height and the radar size are solved from
+measured label extents so every ink margin equals EDGE_PAD. The radius starts at R_MIN, not 0
+(the caption discloses it).
 
 Output: <--out-dir>/sota_radar.{pdf,png}; --out-dir defaults to tools/vis_res.
 """
@@ -20,7 +21,7 @@ import numpy as np
 from matplotlib.lines import Line2D
 
 
-# ── Mandatory publication rcParams (Times via TeX Gyre Termes + editable PDF text) ──
+# ── Publication rcParams (Times via TeX Gyre Termes + editable PDF text) ──
 import glob as _glob
 import matplotlib.font_manager as _fm
 for _p in _glob.glob('/workspace/texlive/texmf-dist/fonts/opentype/public/tex-gyre/texgyretermes-*.otf'):
@@ -56,14 +57,11 @@ TESTSETS = [
 SPECIALIST = {'DIS': 'PDFNet', 'HRSOD': 'PGNet', 'COD': 'ZoomNeXt'}
 
 SCORES = {
-    # Ours = released canonicals (2026-07): DIS fish_d_2 ep32; HRSOD hrsod_hu ep16 (TR=2,3, matched
-    # to the v1/PGNet TR=2,3 rows below); COD cod ep12. Source: results/final/BiRefNet-v2-release/.
-    'BiRefNet2': {
-# node: full_model_default carrier:plot_sota_radar_61
+    # Ours = released checkpoints: DIS ep32; HRSOD ep16 (TR=2,3, matched
+    # to the v1/PGNet TR=2,3 rows below); COD ep12.
+    'BiRefNet-V2': {
         'DIS-TE1': 0.927, 'DIS-TE2': 0.940, 'DIS-TE3': 0.942, 'DIS-TE4': 0.933, 'DIS-VD': 0.935,
-# node: release_hu_epoch_16 carrier:plot_sota_radar_62
         'DAVIS-S': 0.980, 'HRSOD-TE': 0.968, 'UHRSD-TE': 0.959,
-# node: release_cod_epoch_12 carrier:plot_sota_radar_63
         'CAMO-TE': 0.925, 'COD10K-TE': 0.934, 'NC4K': 0.928,
     },
     'BiRefNet': {
@@ -72,7 +70,7 @@ SCORES = {
         'CAMO-TE': 0.904, 'COD10K-TE': 0.913, 'NC4K': 0.914,
     },
     # Specialist DIS sector = PDFNet (S_m .899/.924/.928/.910/.916 in tab:sota_dis, above
-    # DiffDIS on every split); HRSOD = PGNet, COD = ZoomNeXt, both unchanged.
+    # DiffDIS on every split); HRSOD = PGNet, COD = ZoomNeXt.
     'Specialist': {
         'DIS-TE1': 0.899, 'DIS-TE2': 0.924, 'DIS-TE3': 0.928, 'DIS-TE4': 0.910, 'DIS-VD': 0.916,
         'DAVIS-S': 0.954, 'HRSOD-TE': 0.938, 'UHRSD-TE': 0.935,
@@ -94,27 +92,28 @@ TASK_TXT = {
     'COD':   '#306A30',
 }
 
-# A 4.8 pt diamond leaves over half of the BiRefNet square visible at DAVIS-S (.980 over .976).
+# A 3.36 pt diamond leaves over half of the BiRefNet square visible at DAVIS-S (.980 over .976).
 LINE = {
-    'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=3.8, lw=1.0, z=3,
+    'Specialist': dict(color='#8E8E8E', ls='--', marker='o', ms=2.66, lw=1.0, z=3,
                        label='Task specialist'),
-    'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=4.2, lw=1.3, z=4,
+    'BiRefNet':   dict(color='#7884B4', ls='-',  marker='s', ms=2.94, lw=1.3, z=4,
                        label='BiRefNet'),
-    'BiRefNet2':  dict(color='#B64342', ls='-',  marker='D', ms=4.8, lw=1.8, z=5,
-                       label='BiRefNet-v2 (Ours)'),
+    'BiRefNet-V2': dict(color='#B64342', ls='-',  marker='D', ms=3.36, lw=1.8, z=5,
+                        label='BiRefNet-V2 (Ours)'),
 }
 
 # Radius is truncated at R_MIN; R_MAX leaves the .980 DAVIS-S marker whole inside the rim.
 R_MIN, R_MAX = 0.87, 0.99
 RINGS = (0.88, 0.92, 0.96)
 # Ray (in spokes) of each ring label, every label >= 2 pt from all curves, markers, dividers and spoke labels;
-# no single ray clears all three, so .88 sits on its own ray beside the hub.
-RING_LABEL_SPOKE = {0.88: 2.3, 0.92: 0.45, 0.96: 0.45}
+# no single ray clears all three, and .92 shares no clear ray with .88 or .96, so it sits on its own ray.
+RING_LABEL_SPOKE = {0.88: 2.3, 0.92: 5.5, 0.96: 0.45}
+TITLE_SPOKE = 0.0           # ray (in spokes) of the metric title; at 0 its arrow points straight outward
 RING_LABEL_CLEAR = 1.0      # pt of ring left open on each side of a ring label
 METRIC_TITLE = '$S_m$ ↑'  # 9 pt base keeps the mathtext subscript above the 6 pt floor
 OUTER_LABEL_GAP = 2.0       # pt between the rim and the nearest point of an outer label's box
 
-FIG_W = 3.5                 # in, IEEE \columnwidth
+FIG_W = 2.8                 # in, 0.8 x IEEE \columnwidth (included at width=.8\linewidth)
 EDGE_PAD = 1.0              # pt of white between the outermost ink and each canvas edge
 LEGEND_GAP = 4.0            # pt between the lowest spoke label and the legend
 
@@ -216,9 +215,9 @@ def main():
     ax.set_yticks([])
     ax.grid(False)
 
-    # ── Radial axis: ring labels; the metric title on the .96 label's ray ───
+    # ── Radial axis: ring labels; the metric title on its own ray ───────────
     t_ring = {r: RING_LABEL_SPOKE[r] * spoke for r in RINGS}
-    t_lbl = t_ring[RINGS[-1]]
+    t_lbl = TITLE_SPOKE * spoke
     ring_txt = {r: ax.text(t_ring[r], r, f'{r:.2f}'[1:], ha='center', va='center',
                            fontsize=7, color='#444444', zorder=6) for r in RINGS}
     title = ax.text(t_lbl, R_MIN, METRIC_TITLE, ha='center', va='center', fontsize=9,
@@ -228,13 +227,13 @@ def main():
     # All markers sit above all curves: a curve never hides another series' marker.
     marker_kw = lambda s: dict(color=s['color'], marker=s['marker'], markersize=s['ms'],
                                markeredgecolor='white', markeredgewidth=0.5)
-    for name in ['Specialist', 'BiRefNet', 'BiRefNet2']:
+    for name in ['Specialist', 'BiRefNet', 'BiRefNet-V2']:
         s = LINE[name]
         vals = np.array([SCORES[name][k] for k, _, _ in TESTSETS])
         vals_c = np.concatenate([vals, vals[:1]])
         ax.plot(angles_c, vals_c, color=s['color'], lw=s['lw'], ls=s['ls'], zorder=s['z'])
         ax.plot(angles, vals, ls='None', zorder=5 + s['z'] / 10, **marker_kw(s))
-        if name == 'BiRefNet2':
+        if name == 'BiRefNet-V2':
             ax.fill(angles_c, vals_c, color=s['color'], alpha=0.10, zorder=2.5)
 
     # ── Outer labels: task-coloured spoke names (8 pt) ───────────────────────
@@ -253,10 +252,11 @@ def main():
         txt.xyann = tuple((OUTER_LABEL_GAP + w / 2 * abs(u[0]) + h / 2 * abs(u[1])) * u)
 
     # ── Legend: Ours-first, all three entries on one row below the radar ────
+    # Spacing keeps the 8 pt row inside the spoke-label extent of the 2.8 in canvas.
     handles = [Line2D([], [], lw=LINE[k]['lw'], ls=LINE[k]['ls'], label=LINE[k]['label'], **marker_kw(LINE[k]))
-               for k in ['BiRefNet2', 'BiRefNet', 'Specialist']]
-    leg = fig.legend(handles=handles, loc='upper center', ncol=3, fontsize=8, handlelength=1.7,
-                     handletextpad=0.45, columnspacing=1.0, labelspacing=0.28,
+               for k in ['BiRefNet-V2', 'BiRefNet', 'Specialist']]
+    leg = fig.legend(handles=handles, loc='upper center', ncol=3, fontsize=8, handlelength=1.4,
+                     handletextpad=0.3, columnspacing=0.6, labelspacing=0.28,
                      borderpad=0.0, borderaxespad=0.0)
 
     margins = solve_layout(fig, ax, leg)
