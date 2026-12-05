@@ -40,7 +40,7 @@ BiRefNet-V2 is the successor of [BiRefNet](https://github.com/ZhengPeng7/BiRefNe
 > [!NOTE]
 > **What is released now** is the academic side of the work: the results and weights of the paper's benchmarks (DIS, COD, HRSOD).
 >
-> **We need more GPU resources** to train BiRefNet-V2 for general practical use (background removal, matting, higher resolutions). The data pool is in place (see [Training Data](#training-data)); the compute is not. If you are interested in cooperating, please contact me at zhengpeng0108@gmail.com. Until then, the general-use weights of [BiRefNet (v1)](https://github.com/ZhengPeng7/BiRefNet) remain the ones to use in applications.
+> **We need more GPU resources** to train BiRefNet-V2 for general practical use (background removal, matting, higher resolutions). The data pool is in place (see [Datasets](#datasets)); the compute is not. If you are interested in cooperating, please contact me at zhengpeng0108@gmail.com. Until then, the general-use weights of [BiRefNet (v1)](https://github.com/ZhengPeng7/BiRefNet) remain the ones to use in applications.
 
 
 ## Contents
@@ -51,7 +51,7 @@ BiRefNet-V2 is the successor of [BiRefNet](https://github.com/ZhengPeng7/BiRefNe
 - [Model Zoo](#model-zoo)
 - [Results](#results)
 - [Usage](#usage)
-- [Training Data](#training-data)
+- [Datasets](#datasets)
 - [Repository Structure](#repository-structure)
 - [Third-Party Creations](#third-party-creations)
 - [License](#license)
@@ -69,7 +69,7 @@ BiRefNet-V2 is the successor of [BiRefNet](https://github.com/ZhengPeng7/BiRefNe
 ## What Is New in V2
 
 <p align="center">
-  <img src="https://drive.google.com/thumbnail?id=1rKXCb7r4Kn4mr2jVxrJJiLi2265e4l_H&sz=w900" alt="Overall architecture of BiRefNet-V2: a DINOv3-L encoder with its last six blocks fine-tuned, a pyramid neck, and a five-stage decoder in which every stage takes in the image through the gated inward reference and the three coarsest stages add the outward reference" width="100%" />
+  <picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=1rKXCb7r4Kn4mr2jVxrJJiLi2265e4l_H&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=1rKXCb7r4Kn4mr2jVxrJJiLi2265e4l_H&sz=w1000" alt="Overall architecture of BiRefNet-V2: a DINOv3-L encoder with its last six blocks fine-tuned, a pyramid neck, and a five-stage decoder in which every stage takes in the image through the gated inward reference and the three coarsest stages add the outward reference" width="100%" /></picture>
   <br />
   <sub>Overall architecture of BiRefNet-V2 (Fig. 3 of the paper; "Fig. 4" and "Fig. 5" inside it are figures of the paper).</sub>
 </p>
@@ -172,7 +172,7 @@ All the checkpoints, prediction maps and logs are in one [Google Drive folder](h
 
 #### Models for general use in practical applications
 
-*Not available yet.* Training BiRefNet-V2 for general use means a much larger data pool than any benchmark (described, with its filtering, in [docs/TRAINING_DATA.md](docs/TRAINING_DATA.md)), and that requires GPU resources beyond what we currently have.
+*Not available yet.* Training BiRefNet-V2 for general use means a much larger data pool than any benchmark (described, with its filtering, in [docs/DATASETS.md](docs/DATASETS.md)), and that requires GPU resources beyond what we currently have.
 
 **We need more GPU resources to make these models happen. If you are interested in cooperating, please contact me at zhengpeng0108@gmail.com.**
 
@@ -281,7 +281,7 @@ The paper's full comparison tables with all compared methods are below. They use
 
 `1024x1024` input for all methods. Best results in bold; † GenPercept's scores are recomputed from its official inference, changing only the input resolution from its native 768; ‡ DiffDIS is evaluated on fully binarized maps, following its official protocol.
 
-<p align="center"><img src="https://drive.google.com/thumbnail?id=1gTeGCEMPb27eeVhTdh8VBGCCx5v91tb2&sz=w900" alt="Table 2 of the paper: BiRefNet-V2 and nine compared methods on DIS-TE1 to DIS-TE4, their mean (DIS-TEs) and DIS-VD, six metrics per set" width="100%" /></p>
+<p align="center"><picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=1gTeGCEMPb27eeVhTdh8VBGCCx5v91tb2&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=1gTeGCEMPb27eeVhTdh8VBGCCx5v91tb2&sz=w1000" alt="Table 2 of the paper: BiRefNet-V2 and nine compared methods on DIS-TE1 to DIS-TE4, their mean (DIS-TEs) and DIS-VD, six metrics per set" width="100%" /></picture></p>
 
 </details>
 
@@ -289,7 +289,7 @@ The paper's full comparison tables with all compared methods are below. They use
 
 TR is the training set (1 = DUTS-TR, 2 = HRSOD-TR, 3 = UHRSD-TR), and DUTS-TE and DUT-OMRON are low-resolution sets. Best results in bold, second-best underlined, "-" marks unavailable scores; ¶ whole row taken from the PGNet paper, which reports more of these scores than the method's own paper.
 
-<p align="center"><img src="https://drive.google.com/thumbnail?id=1EoC-2r2VElMge4NkC0LKL7I_0ehTAaLV&sz=w900" alt="Table 3 of the paper: BiRefNet-V2 with three training-set choices and five compared methods on DAVIS-S, HRSOD-TE, UHRSD-TE, DUTS-TE and DUT-OMRON, four metrics per set" width="100%" /></p>
+<p align="center"><picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=1EoC-2r2VElMge4NkC0LKL7I_0ehTAaLV&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=1EoC-2r2VElMge4NkC0LKL7I_0ehTAaLV&sz=w1000" alt="Table 3 of the paper: BiRefNet-V2 with three training-set choices and five compared methods on DAVIS-S, HRSOD-TE, UHRSD-TE, DUTS-TE and DUT-OMRON, four metrics per set" width="100%" /></picture></p>
 
 </details>
 
@@ -297,7 +297,7 @@ TR is the training set (1 = DUTS-TR, 2 = HRSOD-TR, 3 = UHRSD-TR), and DUTS-TE an
 
 Best results in bold, second-best underlined. Competitors' scores are from their papers where the metric is reported with the same definition; †, ‡ and ¶ mark cells or rows that are recomputed or taken from re-evaluations instead (details in the caption of Table 4 in the paper).
 
-<p align="center"><img src="https://drive.google.com/thumbnail?id=1KdC3IP7rClrKZ0tkkhITUjm5Q4jQhbhV&sz=w900" alt="Table 4 of the paper: BiRefNet-V2 and twelve compared methods on CAMO-TE, COD10K-TE and NC4K, six metrics per set" width="100%" /></p>
+<p align="center"><picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=1KdC3IP7rClrKZ0tkkhITUjm5Q4jQhbhV&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=1KdC3IP7rClrKZ0tkkhITUjm5Q4jQhbhV&sz=w1000" alt="Table 4 of the paper: BiRefNet-V2 and twelve compared methods on CAMO-TE, COD10K-TE and NC4K, six metrics per set" width="100%" /></picture></p>
 
 </details>
 
@@ -307,11 +307,11 @@ Insets enlarge the red-boxed region, and the green frame marks BiRefNet-V2.
 
 DIS5K, one image per evaluation set from DIS-TE1 (top) to DIS-VD (bottom); an all-white inset means the method labels the whole enlarged region as foreground.
 
-<p align="center"><img src="https://drive.google.com/thumbnail?id=157FMSCy-jHtjJ8oec2HEH2ihFSNhIVqm&sz=w900" alt="Qualitative comparison on DIS5K: one image each from DIS-TE1 to DIS-TE4 and DIS-VD, with the ground truth and the masks of BiRefNet-V2 and seven other methods" width="100%" /></p>
+<p align="center"><picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=157FMSCy-jHtjJ8oec2HEH2ihFSNhIVqm&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=157FMSCy-jHtjJ8oec2HEH2ihFSNhIVqm&sz=w1000" alt="Qualitative comparison on DIS5K: one image each from DIS-TE1 to DIS-TE4 and DIS-VD, with the ground truth and the masks of BiRefNet-V2 and seven other methods" width="100%" /></picture></p>
 
 COD, all four samples from COD10K-TE.
 
-<p align="center"><img src="https://drive.google.com/thumbnail?id=1-6643DV-b6HxH9JCgqDJI--LsDqDrYeM&sz=w900" alt="Qualitative comparison on COD10K-TE: four camouflaged objects with the ground truth and the masks of BiRefNet-V2 and seven other methods" width="100%" /></p>
+<p align="center"><picture><source media="(min-width: 769px) and (min-resolution: 1.5dppx), (min-width: 769px) and (-webkit-min-device-pixel-ratio: 1.5)" srcset="https://drive.google.com/thumbnail?id=1-6643DV-b6HxH9JCgqDJI--LsDqDrYeM&sz=w2000" /><img src="https://drive.google.com/thumbnail?id=1-6643DV-b6HxH9JCgqDJI--LsDqDrYeM&sz=w1000" alt="Qualitative comparison on COD10K-TE: four camouflaged objects with the ground truth and the masks of BiRefNet-V2 and seven other methods" width="100%" /></picture></p>
 
 #### Efficiency
 
@@ -462,14 +462,14 @@ Epochs per task are set in `scripts/train.sh` (DIS5K 50, COD 30, HRSOD 20) and t
 <!-- TODO(release): fine-tuning tutorial (notebook / video), as for BiRefNet. -->
 
 
-## Training Data
+## Datasets
 
-What a segmentation model has seen decides where it can be trusted, so we document it explicitly.
+What a segmentation model has seen decides where it can be trusted, so we document the datasets of every model explicitly, for training and for evaluation.
 
++ **General-use models** are not trained yet (we need more GPU resources for that). Their pool combines the datasets used for the general-use BiRefNet weights with 16 newly collected datasets. Every pair of the new datasets went through an integrity check, a resolution gate, duplicate and leak detection, and, unless already excluded, annotation-quality scoring; the outcome is three switchable quality levels (exclusion lists, no file deleted). For evaluation they hold out one segmentation set and one matting set.
 + **Benchmark models** follow the standard protocol of each task and are trained on that task's official training split only (see the Model Zoo tables above).
-+ **General-use models** are not trained yet (we need more GPU resources for that). Their pool combines the datasets used for the general-use BiRefNet weights with 16 newly collected datasets. Every pair of the new datasets went through an integrity check, a resolution gate, duplicate and leak detection, and, unless already excluded, annotation-quality scoring; the outcome is three switchable quality levels (exclusion lists, no file deleted).
 
-The full discussion is in **[docs/TRAINING_DATA.md](docs/TRAINING_DATA.md)**: the datasets and their sources, the filtering protocol, which test sets remain valid for evaluating which model, and licensing.
+The full discussion is in **[docs/DATASETS.md](docs/DATASETS.md)**: every dataset of the general-use pool with its size, image resolution, kind of masks, paper and license, the filtering protocol, the evaluation sets, which test sets remain valid for evaluating which model, and licensing.
 
 
 ## Repository Structure
@@ -484,7 +484,7 @@ BiRefNet-V2/
 ├── scripts/        # train / infer / eval shell entries
 ├── tools/          # checkpoint selection, efficiency and max-resolution benchmarks, paper plots, data-list builders
 ├── tutorials/      # batch inference on folders, file lists and videos (script + notebook)
-├── docs/           # documents, e.g. TRAINING_DATA.md
+├── docs/           # documents, e.g. DATASETS.md
 ├── train.py  inference.py  eval.py  metrics.py  dataset.py
 └── LICENSE
 ```
@@ -517,7 +517,7 @@ End of the hidden Acknowledgement section. -->
 
 Everything we release for BiRefNet-V2 -- the code, the models and the weights -- is under the [MIT License](LICENSE).
 
-Since BiRefNet-V2 uses the DINOv3 weights for its backbone, the use of the released weights must also follow the DINOv3 License; a copy of that license accompanies the checkpoints. The datasets keep the terms of their own authors (see [docs/TRAINING_DATA.md](docs/TRAINING_DATA.md)).
+Since BiRefNet-V2 uses the DINOv3 weights for its backbone, the use of the released weights must also follow the DINOv3 License; a copy of that license accompanies the checkpoints. The datasets keep the terms of their own authors (see [docs/DATASETS.md](docs/DATASETS.md)).
 
 
 ## Citation
