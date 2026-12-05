@@ -15,6 +15,7 @@
 
 <div align="center" style="display: flex; justify-content: center; flex-wrap: wrap;">
   <a href='https://arxiv.org/pdf/2611.11272'><img src='https://img.shields.io/badge/arXiv-Paper-red'></a>&ensp;
+  <a href='https://huggingface.co/papers/2611.11272'><img src='https://img.shields.io/badge/%F0%9F%A4%97%20HF-Paper-red'></a>&ensp;
   <a href='https://drive.google.com/file/d/13yn8jRM0yA-8WVzJKgT5fBZQ1_mHT-p2/view'><img src='https://img.shields.io/badge/Supplementary-PDF-red'></a>&ensp;
   <a href='https://drive.google.com/drive/folders/1aeMD3kEpTymxEzgv9H7YvMl6e0QqFUJH'><img src='https://img.shields.io/badge/GDrive-Stuff-green'></a>&ensp;
   <a href='https://huggingface.co/collections/ZhengPeng7/birefnet-v2'><img src='https://img.shields.io/badge/%F0%9F%A4%97%20HF-Models-blue'></a>&ensp;
@@ -194,15 +195,15 @@ Every entry comes as a bundle: the checkpoint (bf16 state dict, 625 MB, backbone
 
 #### Backbone scaling (DIS5K)
 
-The same decoder and training recipe with five DINOv3 sizes. Each row is the best checkpoint of that size; these bundles contain the checkpoint, its prediction maps, the evaluation logs and the training log.
+The same decoder and training recipe with five DINOv3 sizes. Each row is the best checkpoint of that size; these bundles contain the checkpoint, its prediction maps, the evaluation logs and the training log. Peak memory is the peak GPU memory allocated during inference at `1024x1024`, batch size 1, bf16 mixed precision (`tools/bench_fps.py` reports it).
 
-| DINOv3 | Checkpoint | Params: total (trainable), M | TMACs | FPS | DIS-TE1~4: maxF / HCE | DIS-VD: maxF / HCE | Download |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| S+ | `BiRefNet-V2-DIS-bb_dino_v3_s_plus-epoch_36.pth` | 35 (16) | 0.39 | 34.1 | .911 / 792 | .907 / 818 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_s_plus-epoch_36.pth) / [Google Drive](https://drive.google.com/drive/folders/1SC-6EhGzI2OqBqfEr2pDlsWGWLXCaLkO) / [Hugging Face](https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K) |
-| B | `BiRefNet-V2-DIS-bb_dino_v3_b-epoch_32.pth` | 94 (37) | 0.79 | 29.8 | .917 / 763 | .916 / 756 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_b-epoch_32.pth) / [Google Drive](https://drive.google.com/drive/folders/1Yev1rBchd3Pxo7BtOGoFmR0uL_9lN9Gf) |
-| **L (default)** | `BiRefNet-V2-DIS-epoch_32.pth` | 312 (85) | 2.21 | 18.4 | .936 / 736 | .932 / 731 | the DIS model above |
-| H+ | `BiRefNet-V2-DIS-bb_dino_v3_h_plus-epoch_30.pth` | 851 (220) | 4.97 | 11.9 | .938 / 729 | .930 / 745 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_h_plus-epoch_30.pth) / [Google Drive](https://drive.google.com/drive/folders/1PWmurLTvWZLWe7MExJZ8BW8LGnFGi5lx) |
-| 7B | `BiRefNet-V2-DIS-bb_dino_v3_7b-epoch_32.pth` | 6738 (1700) | 33.27 | 2.5 | .939 / 733 | .942 / 739 | [Google Drive](https://drive.google.com/drive/folders/1L1tbFVygoH4Yck_9W9L29aSZ4Kr9DGeo) (13.5 GB, over the file size limit of GitHub Releases) |
+| DINOv3 | Checkpoint | Params: total (trainable), M | TMACs | FPS | Peak memory (GB) | DIS-TE1~4: maxF / HCE | DIS-VD: maxF / HCE | Download |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| S+ | `BiRefNet-V2-DIS-bb_dino_v3_s_plus-epoch_36.pth` | 35 (16) | 0.39 | 34.1 | 2.0 | .911 / 792 | .907 / 818 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_s_plus-epoch_36.pth) / [Google Drive](https://drive.google.com/drive/folders/1SC-6EhGzI2OqBqfEr2pDlsWGWLXCaLkO) / [Hugging Face](https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K) |
+| B | `BiRefNet-V2-DIS-bb_dino_v3_b-epoch_32.pth` | 94 (37) | 0.79 | 29.8 | 2.3 | .917 / 763 | .916 / 756 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_b-epoch_32.pth) / [Google Drive](https://drive.google.com/drive/folders/1Yev1rBchd3Pxo7BtOGoFmR0uL_9lN9Gf) |
+| **L (default)** | `BiRefNet-V2-DIS-epoch_32.pth` | 312 (85) | 2.21 | 18.4 | 3.2 | .936 / 736 | .932 / 731 | the DIS model above |
+| H+ | `BiRefNet-V2-DIS-bb_dino_v3_h_plus-epoch_30.pth` | 851 (220) | 4.97 | 11.9 | 5.6 | .938 / 729 | .930 / 745 | [GitHub](https://github.com/ZhengPeng7/BiRefNet-V2/releases/download/weights/BiRefNet-V2-DIS-bb_dino_v3_h_plus-epoch_30.pth) / [Google Drive](https://drive.google.com/drive/folders/1PWmurLTvWZLWe7MExJZ8BW8LGnFGi5lx) |
+| 7B | `BiRefNet-V2-DIS-bb_dino_v3_7b-epoch_32.pth` | 6738 (1700) | 33.27 | 2.5 | 30.6 | .939 / 733 | .942 / 739 | [Google Drive](https://drive.google.com/drive/folders/1L1tbFVygoH4Yck_9W9L29aSZ4Kr9DGeo) (13.5 GB, over the file size limit of GitHub Releases) |
 
 The part after `bb_` in a file name is the backbone key. To load a non-default size, select that key in `configs/model.py` (the index at the end of the `self.bb = [...]` list) before building the model; names without `bb_` use the default `dino_v3_l`.
 
