@@ -68,7 +68,7 @@ BiRefNet-V2 is the successor of [BiRefNet](https://github.com/ZhengPeng7/BiRefNe
 - [[News]](#news-newspaper)
 - [[What Is New in V2]](#what-is-new-in-v2)
 - [[Quick Start]](#quick-start): [Hugging Face](#load-birefnet-v2-from-hugging-face) · [Your own image](#run-a-released-checkpoint-on-your-own-image) · [Batch inference](#batch-inference-on-folders-file-lists-and-videos) · [ONNX](#onnx-runtime-and-transformersjs) · [ComfyUI](#comfyui) · [Online demo](#online-demo)
-- [[Model Zoo]](#model-zoo): [Standard and lite](#standard-and-lite-models-speed-and-gpu-memory) · [General use](#models-for-general-use-in-practical-applications) · [Paper benchmarks](#models-in-the-paper-for-comparison-on-benchmarks) · [Ready-to-use formats](#ready-to-use-formats-of-the-models-on-hugging-face) · [Backbone scaling](#backbone-scaling-dis5k)
+- [[Model Zoo]](#model-zoo): [Naming](#not-every-birefnet-v2-is-birefnet-v2) · [Standard and lite](#standard-and-lite-models-speed-and-gpu-memory) · [General use](#models-for-general-use-in-practical-applications) · [Paper benchmarks](#models-in-the-paper-for-comparison-on-benchmarks) · [Ready-to-use formats](#ready-to-use-formats-of-the-models-on-hugging-face) · [Backbone scaling](#backbone-scaling-dis5k)
 - [[Results]](#results): [Practical applications](#results-in-practical-applications) · [Quantitative](#quantitative-results-on-benchmarks) · [Qualitative](#qualitative-results) · [Efficiency](#efficiency)
 - [[Usage]](#usage): [Environment setup](#environment-setup) · [Dataset preparation](#dataset-preparation) · [Paths and settings](#paths-and-settings) · [Run](#run) · [Fine-tuning](#fine-tuning-on-your-own-data)
 - [[Datasets]](#datasets)
@@ -262,6 +262,10 @@ Try it in the browser on the [Hugging Face Space](https://huggingface.co/spaces/
 All the checkpoints, prediction maps and logs are in one [Google Drive folder](https://drive.google.com/drive/folders/1PRTkau6wH3mXiyr1APd7WV95mHe3Ukog); the checkpoints are also attached to the [`weights` release](https://github.com/ZhengPeng7/BiRefNet-V2/releases/tag/weights) of this repo.
 
 For commercial use of the released weights, see [Commercial Use of the Released Weights](#commercial-use-of-the-released-weights).
+
+#### Not every "BiRefNet v2" is BiRefNet-V2
+
+BiRefNet-V2 was first made public in November 2026 (paper; the weights followed in December 2026), and all its official weights are listed below. The name "BiRefNet v2", however, has been used by some third-party services, tools and tutorials since 2024, for instance to label the second version of their own API endpoint or node. In those cases, the model behind the name is [BiRefNet (v1)](https://github.com/ZhengPeng7/BiRefNet), not BiRefNet-V2. If you are not sure which model a service runs, check which weights it loads.
 
 #### Standard and lite models: speed and GPU memory
 
